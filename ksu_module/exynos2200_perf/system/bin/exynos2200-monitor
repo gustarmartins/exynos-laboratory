@@ -1,0 +1,111 @@
+#!/system/bin/sh
+# One sample per request. The app derives CPU load from successive /proc/stat counters.
+CPU=${EXYNOS_MONITOR_CPU:-/sys/devices/system/cpu}
+KGSL=${EXYNOS_MONITOR_GPU:-/sys/class/kgsl/kgsl-3d0}
+PROC=${EXYNOS_MONITOR_PROC:-/proc}
+THERMAL=${EXYNOS_MONITOR_THERMAL:-/sys/class/thermal}
+BATTERY=${EXYNOS_MONITOR_BATTERY:-/sys/class/power_supply/battery}
+DEVFREQ_ROOT=${EXYNOS_MONITOR_DEVFREQ:-/sys/class/devfreq}
+CPU_ROOT=$CPU/cpufreq
+GPU_KERNEL=${EXYNOS_MONITOR_GPU_KERNEL:-/sys/kernel/gpu}
+rd() { read_value "$1"; }
+. "${0%/*}/exynos2200-hardware.sh"
+read_value() {
+    value=''
+    [ ! -r "$1" ] || IFS= read -r value 2>/dev/null < "$1"
+    printf '%s' "$value"
+}
+monitor_output=''
+monitor_newline='
+'
+line() { monitor_output="${monitor_output}$1${monitor_newline}"; }
+fields() {
+    field_row=$1
+    shift
+    for field_path in "$@"; do
+        value=''
+        [ ! -r "$field_path" ] || IFS= read -r value 2>/dev/null < "$field_path"
+        field_row="$field_row|$value"
+    done
+    line "$field_row"
+}
+case "${1:-sample}" in
+    sample)
+        fields boot "$PROC/sys/kernel/random/boot_id"
+        fields uptime "$PROC/uptime"
+        cpu_rows=$(awk '/^cpu[0-9]* / {total=0; for(i=2;i<=9;i++) total+=$i; printf "cpu|%s|%.0f|%.0f\n",$1,total,$5+$6}' "$PROC/stat")
+        line "$cpu_rows"
+        for p in "$CPU"/cpufreq/policy*; do
+            [ -d "$p" ] || continue
+            fields "policy|${p##*/}" "$p/related_cpus" "$p/scaling_cur_freq" \
+                "$p/scaling_min_freq" "$p/scaling_max_freq" "$p/scaling_governor"
+            fields "limits|${p##*/}" "$p/scaling_requested_min_freq" \
+                "$p/scaling_requested_max_freq" "$p/cpuinfo_max_freq"
+        done
+        for c in "$CPU"/cpu[0-9]*; do
+            [ -d "$c" ] || continue
+            fields "online|${c##*/}" "$c/online"
+        done
+        for n in gpuclk gpu_busy_percentage gpubusy thermal_pwrlevel min_pwrlevel max_pwrlevel force_clk_on force_bus_on force_rail_on; do
+            fields "gpu|$n" "$KGSL/$n"
+        done
+        for n in governor min_freq max_freq; do
+            fields "gpu|$n" "$KGSL/devfreq/$n"
+        done
+        if hardware_gpu; then
+            line "gpu|kind|$GPU_KIND"
+            line "gpu|hz_multiplier|$GPU_HZ"
+            for n in governor cur_freq min_freq max_freq; do
+                fields "gpu|$n" "$GPU_PATH/$n"
+            done
+            if [ "$GPU_KIND" = sgpu ]; then
+                fields 'gpu|gpu_busy_percentage' "$GPU_KERNEL/gpu_busy"
+            fi
+        fi
+        for n in capacity temp current_now charge_counter; do
+            fields "battery|$n" "$BATTERY/$n"
+        done
+        for z in "$THERMAL"/thermal_zone*; do
+            [ -r "$z/type" ] && [ -r "$z/temp" ] || continue
+            IFS= read -r type < "$z/type" 2>/dev/null || continue
+            case "$type" in cpu*|cpuss*|gpu*|gpuss*|soc|skin*|battery*|BIG|MID|LITTLE|G3D|cluster*|soc_thermal)
+                IFS= read -r value < "$z/temp" 2>/dev/null || continue
+                line "temp|$type|$value" ;;
+            esac
+        done
+        for c in "$THERMAL"/cooling_device*; do
+            [ -r "$c/type" ] && [ -r "$c/cur_state" ] || continue
+            IFS= read -r type < "$c/type" 2>/dev/null || continue
+            case "$type" in thermal-cpufreq-*|*gpu*)
+                IFS= read -r value < "$c/cur_state" 2>/dev/null || continue
+                line "cooling|${c##*/}|$type|$value" ;;
+            esac
+        done
+        ;;
+    controls)
+        line "kernel|$(uname -r)"
+        for p in "$CPU"/cpufreq/policy*; do
+            [ -d "$p" ] || continue
+            fields "governor|${p##*/}" "$p/related_cpus" \
+                "$p/scaling_governor" "$p/scaling_available_governors"
+            fields "request|${p##*/}" "$p/scaling_requested_max_freq"
+            control_path=$p/scaling_max_freq
+            [ ! -r "$p/scaling_requested_max_freq" ] || control_path=$p/scaling_requested_max_freq
+            frequencies=''
+            [ ! -r "$p/scaling_available_frequencies" ] || IFS= read -r frequencies 2>/dev/null < "$p/scaling_available_frequencies"
+            boost_frequencies=''
+            [ ! -r "$p/scaling_boost_frequencies" ] || IFS= read -r boost_frequencies 2>/dev/null < "$p/scaling_boost_frequencies"
+            [ -z "$boost_frequencies" ] || frequencies="${frequencies:+$frequencies }$boost_frequencies"
+            control_max=''
+            [ ! -r "$control_path" ] || IFS= read -r control_max 2>/dev/null < "$control_path"
+            fields "control|${p##*/}|$control_max|$frequencies" \
+                "$p/scaling_max_freq" "$p/scaling_cur_freq"
+        done
+        if hardware_gpu; then
+            fields "gpu_control|$GPU_KIND|$GPU_HZ" "$GPU_PATH/governor" "$GPU_PATH/available_governors" \
+                "$GPU_PATH/min_freq" "$GPU_PATH/max_freq" "$GPU_PATH/available_frequencies"
+        fi
+        ;;
+    *) echo 'Usage: exynos2200-monitor sample|controls' >&2; exit 2 ;;
+esac
+printf '%s' "$monitor_output"

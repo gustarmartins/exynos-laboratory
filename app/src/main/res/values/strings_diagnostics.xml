@@ -1,0 +1,152 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-US">
+    <!-- Diagnostics, clock tables, readings and the app log. -->
+
+    <!-- HyPer Priority Lanes -->
+    <string name="priority_interaction_cpu_chip">LITTLE: %1$s | MID: %2$s | BIG: %3$s MHz</string>
+    <string name="priority_interaction_cpu_detail">CPU priority at %1$s MHz gives each cluster a separate limit.</string>
+    <string name="priority_interaction_cpu_detail_little_hint"> Set ≥ %1$s MHz to keep LITTLE at %2$s MHz.</string>
+    <string name="priority_interaction_hdr_priority">Priority</string>
+    <string name="priority_interaction_hdr_little">LITTLE</string>
+    <string name="priority_interaction_hdr_mid">MID</string>
+    <string name="priority_interaction_hdr_big">BIG</string>
+    <string name="priority_interaction_little_chip">LITTLE: %1$s MHz | CPU Priority: %2$s MHz</string>
+    <string name="priority_interaction_little_detail">CPU priority at %1$s MHz limits LITTLE to %2$s MHz.</string>
+    <string name="priority_interaction_little_detail_hint"> Raise CPU Priority to ≥ %1$s MHz for full %2$s MHz.</string>
+    <string name="priority_interaction_hdr_cpu_priority">CPU Priority</string>
+    <string name="priority_interaction_hdr_little_max">LITTLE max</string>
+    <string name="priority_interaction_hdr_effect">Effect</string>
+    <string name="priority_interaction_status_active_cap">Active cap</string>
+    <string name="priority_interaction_status_full_headroom">Full headroom</string>
+    <string name="priority_interaction_status_capped">Capped</string>
+    <string name="priority_interaction_gpu_chip">GPU: %1$s MHz</string>
+    <string name="priority_interaction_gpu_chip_max">Clock max: %1$s</string>
+    <string name="priority_interaction_gpu_chip_min">Min: %1$s</string>
+    <string name="priority_interaction_gpu_chip_siop">SIOP: %1$s</string>
+    <string name="priority_interaction_gpu_chip_pmqos">PM-QoS: %1$s</string>
+    <string name="priority_interaction_gpu_detail">The lowest active limit sets the GPU maximum.</string>
+    <string name="priority_interaction_hdr_source">Source</string>
+    <string name="priority_interaction_hdr_clock">Clock</string>
+    <string name="priority_interaction_src_gpu_priority">GPU Priority</string>
+    <string name="priority_interaction_src_gpu_max">GPU Clock Max</string>
+    <string name="priority_interaction_src_gpu_min">GPU Clock Min</string>
+    <string name="priority_interaction_src_gpu_siop">GPU SIOP</string>
+    <string name="priority_interaction_src_gpu_pmqos">GPU PM-QoS</string>
+    <string name="priority_interaction_src_effective_max">Effective Max</string>
+    <string name="priority_interaction_eff_caps_clock_max">Caps clock max</string>
+    <string name="priority_interaction_eff_worker_ceiling">Worker ceiling</string>
+    <string name="priority_interaction_eff_limited_by_priority">Limited by Priority</string>
+    <string name="priority_interaction_eff_configured">Configured</string>
+    <string name="priority_interaction_eff_above_priority">Above Priority ceiling</string>
+    <string name="priority_interaction_eff_active_thermal_cap">Active thermal cap</string>
+    <string name="priority_interaction_eff_active_framework_cap">Active framework cap</string>
+    <string name="priority_interaction_eff_higher_than_priority">Higher than Priority</string>
+    <string name="priority_interaction_eff_lowest_active_cap">Lowest active cap</string>
+
+    <!-- Low-Level Thermal Bypass -->
+    <string name="thermal_bypass_disabled_zones">Disabled zones · %1$s</string>
+    <string name="charging_telemetry_title">Charging details</string>
+    <string name="charging_status_charging">Charging</string>
+    <string name="charging_status_unplugged">Unplugged</string>
+    <string name="charging_metric_battery_ma">Battery %1$d mA</string>
+    <string name="charging_metric_input_limit_ma">Input limit %1$d mA</string>
+    <string name="charging_metric_input_limit_ma_owner">Input limit %1$d mA (%2$s)</string>
+    <string name="charging_metric_charge_limit_ma">Charge limit %1$d mA</string>
+    <string name="charging_metric_charge_limit_ma_owner">Charge limit %1$d mA (%2$s)</string>
+    <string name="charging_metric_siop">SIOP %1$d%%</string>
+    <string name="charging_metric_bat_temp">%1$.1f°C bat</string>
+    <string name="charging_metric_lrp_temp">%1$.1f°C LRP</string>
+    <string name="charging_metric_lrp_test">lrp_test=%1$d</string>
+
+    <!-- Diagnostics -->
+    <string name="diagnostics_show">Show diagnostics</string>
+    <string name="diagnostics_hide">Hide diagnostics</string>
+    <string name="diagnostics_core_label">CPU %1$d</string>
+    <string name="diagnostics_core_offline">Offline</string>
+    <string name="diagnostics_env_title">Device and recent changes</string>
+    <string name="diagnostics_env_line">Device: %1$s · SoC: %2$s · Module: %3$s</string>
+    <string name="diagnostics_hyper_tx">Resolved HyPer release tx: #%1$d</string>
+    <string name="diagnostics_sdhms_line">SDHMS hook: %1$s · modem %2$s · live delta %3$s (saved %4$s)%5$s</string>
+    <string name="diagnostics_sdhms_unavailable">unavailable</string>
+    <string name="diagnostics_sdhms_pid">, PID %1$d</string>
+    <string name="diagnostics_sdhms_live_pid">, live PID %1$d</string>
+    <string name="diagnostics_module_active">active</string>
+    <string name="diagnostics_module_staged">staged</string>
+    <string name="diagnostics_module_absent">absent</string>
+
+    <!-- Settings Sheet -->
+    <string name="sdhms_feature_limits">Samsung feature restrictions · %1$s</string>
+    <string name="sdhms_no_feature_limits">None reported</string>
+    <string name="android_skin_severity">Surface heat · %1$s</string>
+    <string name="samsung_install_standby">Samsung install standby · %1$d ms</string>
+    <string name="pending_write_failed">Could not save %1$s for recovery. Keep Tweaks open until it finishes.</string>
+    <string name="pending_resume">Resuming the unfinished %1$s change.</string>
+    <string name="pending_completed">%1$s was already applied.</string>
+    <string name="pending_check">Could not confirm %1$s. Check the current value before trying again.</string>
+    <string name="pending_discarded">Skipped an old %1$s change because the device or session changed.</string>
+
+    <!-- Activity log -->
+    <string name="log_start">Tweaks started. Version %1$s.</string>
+    <string name="log_monitor_stop">Background monitor stopped.</string>
+    <string name="log_monitor_paused">Android blocked background monitor restart. Paused until reopened.</string>
+    <string name="log_read_bypass_failed">Could not read bypass status.</string>
+    <string name="log_read_bypass_ok">Monitor checked thermal bypass.</string>
+    <string name="log_priority_auto">Automatic priority recovery: %1$s</string>
+    <string name="log_priority_check">Checked priority workers for recovery.</string>
+    <string name="log_monitor_request">Background monitor requested.</string>
+    <string name="log_read_event_failed">Could not read the thermal event.</string>
+
+    <!-- Thermal events -->
+    <string name="log_bypass_kept_off">Kept thermal bypass off.</string>
+    <string name="log_bypass_unconfirmed">Could not confirm thermal bypass is on.</string>
+    <string name="log_bypass_on">Thermal bypass is on.</string>
+    <string name="log_pause">Thermal bypass paused for 15 minutes.</string>
+    <string name="log_bypass_stopped">Thermal bypass stopped.</string>
+    <string name="log_no_reason">No stop reason was recorded.</string>
+    <string name="log_alert_shown">Showed the bypass alert.</string>
+
+    <!-- Control feedback and history -->
+    <string name="log_no_root">Root is unavailable.</string>
+    <string name="log_root">Root is available.</string>
+    <string name="log_gpu_requested">GPU requested min %1$s, max %2$s MHz.</string>
+    <string name="log_priority_request">%1$s requested %2$s.</string>
+    <string name="log_cpu_request">%1$s requested %2$s with %3$s.</string>
+    <string name="log_control_timing">%1$s %2$s in %3$d ms. Waited %4$d ms before sending.</string>
+    <string name="log_display_read">Display loaded in %1$d ms.</string>
+    <string name="log_read_recovery">Could not read bypass for recovery.</string>
+    <string name="log_recover_unguarded">Recover bypass without watchdog.</string>
+    <string name="log_recover_saved">Recover bypass with saved settings.</string>
+    <string name="log_restore_thermal">Requested stock thermal settings.</string>
+    <string name="log_preset_saved">[preset] Saved preset \'%1$s\'.</string>
+    <string name="log_module_export_error">Module export failed.</string>
+    <string name="log_module_export">Module exported.</string>
+    <string name="log_reboot">Reboot requested.</string>
+    <string name="log_reboot_failed">Reboot request failed.</string>
+    <string name="log_needs_module">needs the module</string>
+    <string name="log_control_result">%1$s %2$s.</string>
+
+    <!-- Hardware labels -->
+    <string name="cluster_title">%1$s · CPU %2$s</string>
+    <string name="hyper_app_switch">App-switch boost (#android[7])</string>
+    <string name="hyper_framework">Framework boost (#android[3])</string>
+    <string name="limiter_tmu">Kernel TMU</string>
+    <string name="limiter_hal">Thermal HAL</string>
+    <string name="limiter_kernel_thermal">Kernel / Thermal Cap</string>
+    <string name="limiter_ufcc">UFCC / HyPer</string>
+    <string name="limiter_siop">SGPU SIOP</string>
+    <string name="limiter_power">Samsung Power Mgr</string>
+    <string name="limiter_gpu">Kernel GPU Cap</string>
+    <string name="limiter_hyper">Thermal / HyPer Cap</string>
+    <string name="limiter_afm">AFM / OCP</string>
+    <string name="limiter_ufcc_hold">UFCC Little Hold</string>
+    <string name="limiter_smpl">Samsung Power Mgr / SMPL</string>
+    <string name="limiter_npu">NPU QoS</string>
+    <string name="limiter_pago">PAGO QoS</string>
+    <string name="limiter_qos">Kernel QoS</string>
+    <string name="cluster_current_mhz">· %1$s MHz</string>
+
+    <!-- Android thermal severity, in platform order -->
+    <string-array name="android_thermal_levels">
+        <item>None</item><item>Light</item><item>Moderate</item><item>Severe</item>
+        <item>Critical</item><item>Emergency</item><item>Shutdown</item>
+    </string-array>
+</resources>

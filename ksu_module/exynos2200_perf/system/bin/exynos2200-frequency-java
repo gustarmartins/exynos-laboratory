@@ -1,0 +1,33 @@
+#!/system/bin/sh
+set -eu
+[ "$(id -u)" = 0 ] || exit 64
+self_mnt=$(readlink /proc/self/ns/mnt) || exit 65
+init_mnt=$(readlink /proc/1/ns/mnt) || exit 65
+[ -n "$self_mnt" ] && [ -n "$init_mnt" ] || exit 65
+case "${1:-}" in
+    --init-view)
+        shift
+        [ "$self_mnt" = "$init_mnt" ] || exit 65
+        ;;
+    *)
+        if [ "$self_mnt" != "$init_mnt" ]; then
+            exec nsenter -t 1 -m -- sh "$0" --init-view "$@"
+        fi
+        ;;
+esac
+case "${1:-}" in
+    com.mekki.exynos2200.worker.ManagedGpuPriorityWorker|com.mekki.exynos2200.worker.ManagedFrequencyPriorityWorker|com.mekki.exynos2200.worker.BatteryClockCommand|com.mekki.exynos2200.worker.CameraCpuWorker) ;;
+    *) exit 64 ;;
+esac
+jar=${0%/*}/../framework/exynos2200-perf-worker.jar
+[ -f "$jar" ] && [ ! -L "$jar" ] || exit 65
+export CLASSPATH="$jar"
+context=$(cat /proc/self/attr/current) || exit 65
+case "$context" in
+    u:r:kernel:s0)
+        [ "$(getenforce)" = Permissive ] || exit 65
+        exec runcon u:r:shell:s0 app_process -Xmx24m /system/bin "$@"
+        ;;
+    '') exit 65 ;;
+    *) exec app_process -Xmx24m /system/bin "$@" ;;
+esac

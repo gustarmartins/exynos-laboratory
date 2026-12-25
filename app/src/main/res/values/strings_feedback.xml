@@ -1,0 +1,198 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-US">
+    <!-- Operation results and errors. -->
+
+    <!-- Settings Sheet -->
+    <string name="settings_toast_open_link_failed">Unable to open link</string>
+    <string name="settings_toast_no_zip_app">No ZIP app found. Try Export ZIP.</string>
+    <string name="settings_toast_prepare_zip_failed">Failed to prepare module ZIP: %1$s</string>
+
+    <!-- Control feedback and history -->
+    <string name="root_access_needed">Grant Tweaks root access, then tap Refresh.</string>
+    <string name="sensors_unavailable">Thermal sensors unavailable</string>
+    <string name="gpu_save_mismatch">Could not confirm the saved GPU clocks.</string>
+    <string name="cpu_save_mismatch">Check the saved maximum for %1$s.</string>
+    <string name="priority_save_mismatch">Could not confirm %1$s. Check Priority.</string>
+    <string name="bypass_recheck">Could not read thermal bypass. Refresh to try again.</string>
+    <string name="hyper_scan_clean">Scanned %1$s active HyPer lock(s) — 0 dead-PID orphans found.</string>
+    <string name="hyper_scan_stale">Found %1$s stale dead-PID orphan lock(s) out of %2$s active.</string>
+    <string name="bypass_before_restore">Could not check thermal bypass before restoring defaults.</string>
+    <string name="module_exporting">Exporting companion module zip…</string>
+    <string name="module_staging">Staging companion module…</string>
+    <string name="module_activating">Activating module and checking priority workers…</string>
+    <string name="module_action_failed">Module operation failed.</string>
+    <string name="reboot_error">Reboot failed. %1$s</string>
+
+    <!-- Companion installation -->
+    <string name="module_bad_digest">Bundled module integrity mismatch.</string>
+    <string name="module_export_path">Exported to %1$s (flash in your root manager, then choose Activate now).</string>
+    <string name="module_export_cache">Download copy failed (%2$s). The ZIP is in the app cache at %1$s.</string>
+    <string name="module_export_failed">Export failed: %1$s</string>
+    <string name="module_unpack_failed">Failed to unpack bundled module zip: %1$s</string>
+    <string name="module_ready_to_activate">Module staged. Choose Activate now to load it without rebooting.</string>
+    <string name="module_cli_missing">No ksud/apd/magisk CLI found. Use Export ZIP and flash manually in your root manager.</string>
+    <string name="command_exit">exit %1$s</string>
+    <string name="module_install_failed">Module install failed: %1$s</string>
+    <string name="module_activation_failed">Activation failed. Check the staged module and root access.</string>
+    <string name="module_activation_unknown">Could not verify the activation result.</string>
+    <string name="module_activation_recheck">Activation is unconfirmed. Check the module status.</string>
+    <string name="module_active_now">Module active on this boot. Your root manager keeps the staged copy for startup.</string>
+
+    <!-- Governor guidance -->
+    <string name="governor_blocked">%1$s can cause a kernel panic. Use walt.</string>
+    <string name="thermal_hint_cpu">On Exynos 2200, try energy_step or energy_aware to reduce idle power.</string>
+    <string name="thermal_hint_gpu">A high Xclipse 920 minimum can increase power use at idle. Try 303 or 500 MHz.</string>
+
+    <!-- Clock, worker and preset results -->
+    <string name="module_required">%1$s requires the exynos2200_perf module. Open Settings to export or install it.</string>
+    <string name="priority_unsupported">Unsupported on this device</string>
+    <string name="read_hardware_failed">Failed to read CPU/GPU hardware state (%1$s). Tap Refresh to retry.</string>
+    <string name="controller_busy">Controller busy · tap Refresh</string>
+    <string name="module_staged_settings">Staged · open Settings to activate</string>
+    <string name="priority_module_needed">Requires exynos2200_perf module</string>
+    <string name="controller_busy_refresh">exynos2200_perf controller was busy; tap Refresh to sync module state.</string>
+    <string name="cpu_governor_missing">Governor \'%1$s\' is not available on %2$s.</string>
+    <string name="cpu_frequency_invalid">Enter a valid frequency in MHz for %1$s.</string>
+    <string name="cpu_updated">%1$s updated</string>
+    <string name="cpu_write_failed">%1$s write rejected: %2$s</string>
+    <string name="cpu_governor_mismatch">%1$s governor readback is \'%2$s\' (expected \'%3$s\').</string>
+    <string name="cpu_effective_cap">%1$s: requested %2$s MHz, effective %3$s MHz (thermal/HyPer ceiling active).</string>
+    <string name="cpu_direct">%1$s · %2$s · %3$s (direct root).</string>
+    <string name="gpu_governor_missing">GPU governor \'%1$s\' is unavailable.</string>
+    <string name="gpu_min_invalid">Enter a valid GPU minimum frequency in MHz.</string>
+    <string name="gpu_max_invalid">Enter a valid GPU maximum frequency in MHz.</string>
+    <string name="gpu_range_invalid">GPU minimum cannot exceed maximum.</string>
+    <string name="gpu_clocks_updated">GPU clocks updated</string>
+    <string name="gpu_write_failed">GPU write rejected: %1$s</string>
+    <string name="gpu_clock_range">%1$s–%2$s MHz</string>
+    <string name="gpu_direct">GPU: %1$s · %2$s (direct root).</string>
+    <string name="boot_cpu_feature">Apply on boot</string>
+    <string name="boot_cpu_disabled">%1$s boot replay turned off</string>
+    <string name="boot_cpu_enabled">%1$s will apply at boot</string>
+    <string name="boot_gpu_feature">GPU apply on boot</string>
+    <string name="boot_gpu_disabled">GPU boot replay turned off</string>
+    <string name="boot_gpu_enabled">GPU settings will apply at boot</string>
+    <string name="priority_frequency_invalid">Choose an exact MHz value for %1$s.</string>
+    <string name="priority_request_result">%1$s %2$s</string>
+    <string name="request_superseded">Superseded</string>
+    <string name="priority_recovery_feature">Priority recovery</string>
+    <string name="priority_no_session">No priority worker session is available to recover.</string>
+    <string name="priority_recovered">Priority worker recovered</string>
+    <string name="priority_restored">Priority from before the restart is on again.</string>
+    <string name="priority_restore_waiting">Samsung\'s clock service isn\'t ready. Priority from before the restart is still off.</string>
+    <string name="priority_recovery_unconfirmed">Could not confirm priority recovery. Check the worker status.</string>
+    <string name="priority_recovery_failed">Priority recovery did not complete.</string>
+    <string name="priority_recovery_timeout">Priority recovery is still unconfirmed. Check the worker status.</string>
+    <string name="priority_recovery_already_running">Priority workers are already running.</string>
+    <string name="priority_recovery_stage_submitting">Sending the recovery request…</string>
+    <string name="priority_recovery_stage_verifying">Checking that the old clock requests are cleared…</string>
+    <string name="priority_recovery_stage_verifying_busy">Samsung\'s clock service is busy. Still checking the old clock requests…</string>
+    <string name="priority_recovery_stage_retiring">Stopping the previous priority worker…</string>
+    <string name="priority_recovery_stage_confirming">Confirming the restored priority lanes…</string>
+    <string name="control_error_detail">%1$s: %2$s</string>
+    <string name="priority_not_confirmed">Could not confirm %1$s. Check the current worker status.</string>
+    <string name="display_lock_feature">Display refresh rate lock</string>
+    <string name="display_read_failed">Could not read the display. Try again.</string>
+    <string name="display_changed">The display controller changed. Refresh and select the rate again.</string>
+    <string name="display_save_mismatch">Check the display setting. The change was not confirmed.</string>
+    <string name="display_revision_missing">Display controller revision unavailable. Retry the refresh rate change.</string>
+    <string name="display_baseline_missing">Display baseline unavailable. Retry the refresh rate change.</string>
+    <string name="display_modes_changed">Display mode list changed. Select the rate again.</string>
+    <string name="display_rate_unavailable">This refresh rate is no longer available at the current resolution.</string>
+    <string name="display_mode_updated">Display refresh mode updated</string>
+    <string name="display_returned_to_system">Display refresh returned to system</string>
+    <string name="display_power_feature">Power-saving refresh mode</string>
+    <string name="display_caps_missing">Display capabilities unavailable.</string>
+    <string name="display_power_missing">Power-saving display state unavailable.</string>
+    <string name="display_power_applied">Power-saving refresh mode set to %1$s</string>
+    <string name="profile_failed">Failed to update Samsung Performance profile.</string>
+    <string name="profile_set">Samsung Performance profile set to %1$s.</string>
+    <string name="profile_mismatch">Samsung Performance profile readback mismatch (%1$s).</string>
+    <string name="processing_failed">Failed to update Samsung Processing speed.</string>
+    <string name="processing_set">Samsung Processing speed set to %1$s.</string>
+    <string name="processing_mismatch">Processing speed readback mismatch (%1$s/%2$s).</string>
+    <string name="step_gpu">GPU: %1$s</string>
+    <string name="step_display">Display: %1$s</string>
+    <string name="step_light">Light profile: %1$s</string>
+    <string name="step_processing">Processing speed: %1$s</string>
+    <string name="step_sdhms">SDHMS: %1$s</string>
+    <string name="step_delta">SDHMS delta: %1$s</string>
+    <string name="step_brightness">SDHMS brightness: %1$s</string>
+    <string name="step_modem">SDHMS modem: %1$s</string>
+    <string name="step_multiwindow">SDHMS multi-window: %1$s</string>
+    <string name="step_cpu_caps">SDHMS CPU caps: %1$s</string>
+    <string name="step_gpu_caps">SDHMS GPU caps: %1$s</string>
+    <string name="step_charging">SDHMS charging: %1$s</string>
+    <string name="step_bypass">Thermal bypass: %1$s</string>
+    <string name="stock_restored">Stock defaults restored.</string>
+    <string name="restore_warnings">Restored with warnings: %1$s</string>
+    <string name="recovery_receipt_unconfirmed">The controller did not confirm this recovery request.</string>
+    <string name="controller_empty">The controller returned no valid result. Check the current settings.</string>
+    <string name="controller_exit">Controller returned exit %1$s</string>
+    <string name="priority_stopped_recover">Worker stopped · tap Recover</string>
+    <string name="priority_stop_detail">Stopped · %1$s</string>
+    <string name="priority_observing">Retrying · awaiting HyPer readback</string>
+    <string name="priority_recovery_status">Needs recovery (%1$s)</string>
+    <string name="priority_recovery_detail">Needs recovery · %1$s</string>
+    <string name="priority_starting_readback">Starting · awaiting readback</string>
+
+    <!-- HyPer cleaner -->
+    <string name="hyper_dump_missing">HyPer service dump unavailable on this device.</string>
+    <string name="hyper_decode_failed">Failed to decode HyPer table.</string>
+    <string name="hyper_service_missing">HyPer service not exposed on this device.</string>
+    <string name="hyper_none_to_release">No dead-PID orphan locks to release.</string>
+    <string name="hyper_binder_missing">Could not resolve CustomFrequencyManagerService.release Binder code on this firmware.</string>
+    <string name="hyper_released">Released %1$s/%2$s dead-PID HyPer orphan lock(s) (tx #%3$s via %4$s).</string>
+
+    <!-- SDHMS results and restrictions -->
+    <string name="sdhms_cp_gated">CP repair off · modem switch only</string>
+    <string name="sdhms_cp_summary">CP mask %1$s/%2$s · %3$s · %4$s</string>
+    <string name="sdhms_limit_jobs">background jobs</string>
+    <string name="sdhms_limit_camera">camera</string>
+    <string name="sdhms_limit_dual">dual camera</string>
+    <string name="sdhms_limit_otg">OTG / flash</string>
+    <string name="sdhms_limit_cast">app casting</string>
+    <string name="sdhms_limit_network">network bonding</string>
+    <string name="sdhms_limit_ar">AR camera</string>
+    <string name="sdhms_hook_disabled">SDHMS thermal hook disabled.</string>
+    <string name="sdhms_hook_enabled">SDHMS thermal hook enabled.</string>
+    <string name="sdhms_save_failed">Could not save SDHMS hook setting (check root access).</string>
+    <string name="sdhms_threshold_failed">Could not save SDHMS heat threshold.</string>
+    <string name="sdhms_threshold_saved">Saved heat threshold (%1$s); enable the hook to apply.</string>
+    <string name="sdhms_hook_required">Saved %1$s, but SDHMS hook is not active in LSPosed yet.</string>
+    <string name="sdhms_threshold_rejected">SDHMS rejected %1$s. Verify LSPosed scope for com.sec.android.sdhms and reboot.</string>
+    <string name="sdhms_threshold_set">SDHMS heat threshold set to %1$s.</string>
+    <string name="sdhms_release_brightness">Brightness throttling release</string>
+    <string name="sdhms_modem_failed">Could not update Modem throttling release (check root access).</string>
+    <string name="sdhms_modem_saved">Saved modem preference (%1$s); waiting for telephony confirmation.</string>
+    <string name="sdhms_modem_set">Modem throttling release %1$s.</string>
+    <string name="sdhms_release_multiwindow">Multi-window thermal release</string>
+    <string name="sdhms_release_cpu">CPU SIOP cap release</string>
+    <string name="sdhms_release_gpu">GPU SIOP cap release</string>
+    <string name="sdhms_release_charging">Charging SIOP release</string>
+    <string name="sdhms_switch_result">%1$s %2$s.</string>
+    <string name="sdhms_switch_failed">Could not update %1$s (check root access).</string>
+
+    <!-- Thermal controls -->
+    <string name="bypass_apply_error">Thermal bypass failed: %1$s</string>
+    <string name="bypass_readback_error">Thermal apply readback unavailable.</string>
+    <string name="bypass_arm_error">The companion did not arm the requested watchdog. Check the active module version.</string>
+    <string name="bypass_disarm_error">The watchdog or charging guard is still on.</string>
+    <string name="bypass_mismatch">Bypass settings could not be verified. Check the watchdog.</string>
+    <string name="thermal_limits_saved">Limits saved for the next check.</string>
+    <string name="thermal_limits_changed">Watchdog unavailable or changed. Check the limits.</string>
+    <string name="bypass_restore_error">Thermal restore failed: %1$s</string>
+    <string name="bypass_restore_readback_error">Thermal restore readback unavailable.</string>
+    <string name="bypass_restore_incomplete">Thermal restore incomplete. Check disabled zones and watchdog status.</string>
+    <string name="bypass_restored">Stock thermal zones and limits restored.</string>
+
+    <!-- Direct root verification -->
+    <string name="cpu_readback_missing">Could not confirm the CPU ceiling for %1$s.</string>
+    <string name="gpu_direct_unconfirmed">Could not verify the GPU governor and frequency range.</string>
+    <string name="gpu_effective_range">The driver reports %1$s. Another limit may be active.</string>
+    <string name="bypass_unsupported">This phone does not expose heat limits that Tweaks can bypass.</string>
+
+    <!-- Companion module responses. The matching protocol keys stay in ControllerMessages.kt. -->
+    <string name="overview_clock_temperature">%1$s · %2$s</string>
+    <string name="priority_stopped_detail">%1$s (%2$s)</string>
+    <string name="temperature_value">%1$s°C</string>
+</resources>

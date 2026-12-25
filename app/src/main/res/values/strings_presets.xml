@@ -1,0 +1,126 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-US">
+    <!-- Presets, the save dialog and the Quick Settings tile. -->
+
+    <!-- App & System -->
+    <string name="tile_preferences_title">Perf Tile Presets</string>
+    <string name="tile_tap_to_cycle">Next preset</string>
+    <string name="tile_applying">Applying…</string>
+    <string name="tile_no_presets">No presets</string>
+    <string name="tile_failed_retry">Failed · tap retry</string>
+
+    <!-- Presets & Save Dialog -->
+    <string name="presets_title">Presets</string>
+    <string name="cd_delete_preset">Delete preset</string>
+    <string name="preset_save_title">Save preset</string>
+    <string name="preset_name_label">Preset name</string>
+    <string name="preset_name_placeholder">Daily</string>
+    <string name="preset_note_label">Note (optional)</string>
+    <string name="preset_note_placeholder">For long gaming sessions</string>
+    <string name="preset_captured_values">Show settings (%1$d)</string>
+    <string name="preset_values_hide">Hide settings</string>
+    <string name="preset_custom_default_summary">Custom preset</string>
+    <string name="preset_light_name">Light</string>
+    <string name="preset_light_summary">Lower clocks and Samsung Light mode. Bypass off.</string>
+    <string name="preset_daily_name">Daily</string>
+    <string name="preset_daily_summary">Moderate clocks for daily use. Bypass off.</string>
+    <string name="preset_daily_heavy_name">Daily (heavy)</string>
+    <string name="preset_daily_heavy_summary">Higher clocks with CPU and GPU priority.</string>
+    <string name="preset_gaming_sustained_name">Gaming (Sustained)</string>
+    <string name="preset_gaming_sustained_summary">Lower gaming clocks. Raises the heat threshold by 6°C.</string>
+    <string name="preset_gaming_high_fps_name">Gaming (High-FPS)</string>
+    <string name="preset_gaming_high_fps_summary">Higher gaming clocks. Raises the heat threshold by 6°C.</string>
+    <string name="preset_maximum_name">Maximum</string>
+    <string name="preset_maximum_summary">Full clocks and thermal bypass. Stops at 48°C battery or 105°C chip. Charging guard at 45°C.</string>
+    <string name="preset_generic_cool_name">Cool</string>
+    <string name="preset_generic_cool_summary">Lower clock ceilings</string>
+    <string name="preset_generic_balanced_name">Balanced</string>
+    <string name="preset_generic_balanced_summary">Moderate clock ceilings</string>
+    <string name="preset_generic_performance_name">Performance</string>
+    <string name="preset_generic_performance_summary">Full clock range, dynamic scaling</string>
+
+    <!-- Clock, worker and preset results -->
+    <string name="preset_partial">Applied %1$s step(s) of %2$s, with issues: %3$s</string>
+    <string name="preset_direct">Applied %1$s clocks directly. Install exynos2200_perf for %2$s HyPer priority lane(s).</string>
+    <string name="preset_applied">Applied preset: %1$s.</string>
+
+    <!-- Companion module responses. The matching protocol keys stay in ControllerMessages.kt. -->
+    <string name="preset_ack_required">Review the thermal bypass warning in the app before using this preset.</string>
+    <string name="preset_entry">• %1$s = %2$s</string>
+    <string name="preset_gpu_governor">GPU governor</string>
+    <string name="preset_gpu_priority_max">GPU priority ceiling</string>
+    <string name="preset_cpu_governor">%1$s governor</string>
+    <string name="preset_cpu_ceiling">%1$s ceiling</string>
+    <string name="preset_display_mode">Display mode %1$s</string>
+
+    <!-- Preset review, progress and results -->
+    <string name="preset_review_changes">Changes</string>
+    <string name="preset_review_selected">%1$d of %2$d selected</string>
+    <string name="preset_review_select_all">Select all</string>
+    <string name="preset_review_select_none">Select none</string>
+    <string name="preset_review_untouched">Unticked settings stay as they are.</string>
+    <string name="preset_review_speed_needs_hook">High and Maximum have no effect here until the Device Health hook is active.</string>
+    <string name="preset_review_none">Already matches. Nothing to apply.</string>
+    <string name="preset_review_unchanged">Already set (%1$d)</string>
+    <plurals name="preset_review_apply">
+        <item quantity="one">Apply 1 change</item>
+        <item quantity="other">Apply %1$d changes</item>
+    </plurals>
+    <string name="preset_review_update">Update with current</string>
+    <string name="preset_review_update_confirm">Tap again to overwrite</string>
+    <string name="preset_review_rename">Rename</string>
+    <string name="preset_review_delete">Delete</string>
+    <string name="preset_review_delete_confirm">Tap again to delete</string>
+    <string name="preset_review_updated">Saved current settings to %1$s.</string>
+    <string name="preset_deleted">%1$s deleted</string>
+    <string name="preset_undo">Undo</string>
+    <string name="preset_rename_title">Rename preset</string>
+    <string name="preset_running">Applying %1$s</string>
+    <string name="preset_running_step">Applying %1$s · %2$d of %3$d · %4$s</string>
+    <string name="preset_stopping">Stopping after this step</string>
+    <string name="preset_stop">Stop</string>
+    <string name="preset_result_applied">%1$s applied</string>
+    <plurals name="preset_result_picked">
+        <item quantity="one">1 setting from %2$s applied</item>
+        <item quantity="other">%1$d settings from %2$s applied</item>
+    </plurals>
+    <string name="preset_result_nothing">%1$s already matches</string>
+    <plurals name="preset_result_kept">
+        <item quantity="one">1 kept as you set it</item>
+        <item quantity="other">%1$d kept as you set them</item>
+    </plurals>
+    <plurals name="preset_result_stopped">
+        <item quantity="one">stopped, 1 not applied</item>
+        <item quantity="other">stopped, %1$d not applied</item>
+    </plurals>
+    <plurals name="preset_result_failed">
+        <item quantity="one">%2$s: 1 change didn’t apply</item>
+        <item quantity="other">%2$s: %1$d changes didn’t apply</item>
+    </plurals>
+    <plurals name="preset_result_needs_module">
+        <item quantity="one">%1$d priority setting needs the module</item>
+        <item quantity="other">%1$d priority settings need the module</item>
+    </plurals>
+    <string name="preset_result_details">Details</string>
+    <string name="preset_result_hide">Hide</string>
+    <string name="preset_result_retry">Retry</string>
+    <string name="preset_modified">%1$s · modified: %2$s</string>
+    <string name="preset_save_as_new">Save as new</string>
+    <string name="preset_row_cluster_max">%1$s maximum</string>
+    <string name="preset_row_cluster_governor">%1$s governor</string>
+    <string name="preset_row_cpu_governor">CPU governor (all)</string>
+    <string name="preset_row_gpu_range">GPU range</string>
+    <string name="preset_row_gpu">GPU</string>
+    <string name="preset_value_range">%1$s–%2$s MHz</string>
+    <string name="preset_value_unknown">—</string>
+    <string name="preset_value_delta">%1$s°C</string>
+    <string name="preset_tb_on">On · %1$s</string>
+    <string name="preset_tb_limits">stops at %1$s battery, %2$s chip</string>
+    <string name="preset_tb_battery_only">stops at %1$s battery</string>
+    <string name="preset_tb_chip_only">stops at %1$s chip</string>
+    <string name="preset_tb_alerts_only">alerts only</string>
+    <string name="preset_tb_no_watchdog">no watchdog</string>
+    <string name="preset_tb_layer_cpu">CPU</string>
+    <string name="preset_tb_layer_gpu">GPU</string>
+    <string name="preset_tb_layer_aux">camera and AI</string>
+    <string name="preset_tb_layer_caps">caps</string>
+</resources>

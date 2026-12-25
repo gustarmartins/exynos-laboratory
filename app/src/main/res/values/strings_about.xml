@@ -1,0 +1,25 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-US">
+    <!-- About, attribution and license text. -->
+
+    <!-- Settings Sheet -->
+    <string name="settings_about_title">About</string>
+    <string name="settings_about_source_title">Source code</string>
+    <string name="settings_about_issues_title">Report an issue</string>
+    <string name="settings_about_license_title">MIT license</string>
+    <string name="settings_about_notices_title">Open-source notices</string>
+    <string name="settings_license_dialog_title">MIT License</string>
+    <string name="settings_notices_dialog_title">Open-source licenses</string>
+
+    <!-- Licenses -->
+    <string name="license_mit" translatable="false">MIT License\n\nCopyright (c) 2026 Gustavo Martins\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</string>
+    <string name="license_compose_name" translatable="false">Jetpack Compose, Material 3 &amp; AndroidX</string>
+    <string name="license_compose_notice" translatable="false">androidx.compose.*, androidx.core, androidx.activity, androidx.lifecycle — Apache License 2.0 (Google / Android Open Source Project)</string>
+    <string name="license_kotlin_name" translatable="false">Kotlin &amp; kotlinx.coroutines</string>
+    <string name="license_kotlin_notice" translatable="false">Kotlin Standard Library and Coroutines — Apache License 2.0 (JetBrains s.r.o.)</string>
+    <string name="license_libsu_name" translatable="false">libsu</string>
+    <string name="license_libsu_notice" translatable="false">com.github.topjohnwu.libsu (core, io) — Apache License 2.0 (John Wu / topjohnwu)</string>
+    <string name="license_robolectric_name" translatable="false">Robolectric (unit test suite)</string>
+    <string name="license_robolectric_notice" translatable="false">org.robolectric — MIT / Apache License 2.0</string>
+    <string name="license_android_name" translatable="false">Android Platform &amp; Compose Tooling</string>
+    <string name="license_android_notice" translatable="false">Built with Android SDK, Android Gradle Plugin, Jetpack Compose Material 3, edge-to-edge UI, and Quick Settings Tile APIs.</string>
+</resources>

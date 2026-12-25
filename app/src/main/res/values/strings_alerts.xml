@@ -1,0 +1,59 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-US">
+    <!-- Heat alerts, recovery choices and ongoing notifications. -->
+
+    <!-- Settings Sheet -->
+    <string name="monitor_listening">Checking bypass, priority and unfinished changes.</string>
+    <string name="monitor_status_channel">Background monitor</string>
+    <string name="monitor_alert_channel">Thermal alerts and worker recovery</string>
+    <string name="monitor_loss_title">Thermal bypass switched off</string>
+    <string name="monitor_loss_body">Bypass is off. No cause was recorded.</string>
+    <string name="thermal_loss_watchdog">Watchdog stopped thermal bypass</string>
+    <string name="thermal_loss_question">Restart bypass with your saved settings?</string>
+    <string name="thermal_loss_recover">Recover bypass</string>
+    <string name="thermal_loss_keep_off">Keep off</string>
+    <string name="thermal_loss_override">Re-enable without watchdog</string>
+    <string name="thermal_loss_override_detail">No automatic stop, heat alerts or charging guard this session.</string>
+    <string name="monitor_recover">Recover priority workers</string>
+    <string name="monitor_stop">Stop monitor</string>
+    <string name="monitor_workers_ok">No priority worker needs recovery.</string>
+    <string name="monitor_read_failed">Open Tweaks to check the priority workers.</string>
+    <string name="monitor_start_failed">Android could not start the background monitor.</string>
+    <string name="monitor_paused_title">Background monitor paused</string>
+    <string name="monitor_paused_body">Android blocked background restart. Tap to resume.</string>
+    <string name="monitor_notification_settings">Enable notifications</string>
+    <string name="monitor_battery_settings">Allow unrestricted battery</string>
+    <string name="thermal_danger">Danger · Thermal bypass on</string>
+    <string name="thermal_heat_detail">%1$s Turn off bypass to reduce the risk of damage or data loss.</string>
+    <string name="thermal_paused">Thermal bypass paused</string>
+    <string name="thermal_pause_detail">Bypass can resume after 15 minutes if cool. Stop keeps it off.</string>
+    <string name="thermal_pause_action">Pause for 15 minutes</string>
+    <string name="thermal_stop_action">Stop</string>
+    <string name="thermal_action_failed">Could not apply this thermal action. Check the current bypass status.</string>
+    <string name="priority_recovery_notice">CPU/GPU priority recovery needs attention</string>
+
+    <!-- Thermal events -->
+    <string name="watch_missing_heat">The watchdog lost the Android heat reading. Thermal bypass is off.</string>
+    <string name="watch_surface_battery">Battery measured %1$s°C.</string>
+    <string name="watch_surface_trip">Android reported %1$s heat at the surface of the phone.%2$s The watchdog turned thermal bypass off.</string>
+    <string name="watch_missing_sensor">The watchdog lost a temperature reading. Thermal bypass is off.</string>
+    <string name="watch_stopped">The watchdog stopped. Bypass is off and stock cooling is back on.</string>
+    <string name="watch_reboot">The phone restarted. Thermal bypass is off.</string>
+    <string name="watch_orphans">Some cooling controls were still disabled after the session ended. Stock cooling is back on.</string>
+    <string name="watch_lrp_orphan">The charging override was still on after the session ended. Samsung controls charging again.</string>
+
+    <!-- Readings and recovery notifications -->
+    <string name="heat_emergency">emergency</string>
+    <string name="heat_critical">critical</string>
+    <string name="watch_battery_trip">Battery reached %1$s°C. The watchdog turned thermal bypass off.</string>
+    <string name="watch_chip_trip">Chip reached %1$s°C. The watchdog turned thermal bypass off.</string>
+    <string name="warn_surface_critical">Android reported critical surface heat.</string>
+    <string name="warn_surface_emergency">Android reported emergency surface heat.</string>
+    <string name="warn_battery">Battery reached %1$s°C.</string>
+    <string name="warn_chip">Chip reached %1$s°C.</string>
+    <string name="watch_backup_restore">The watchdog stopped responding. Charging guard restored stock charging and cooling.</string>
+    <string name="watch_manual_stop">You stopped thermal bypass.</string>
+    <string name="watch_preset_stop">A preset turned thermal bypass off.</string>
+    <string name="pause_unavailable">The pause ended. A temperature reading was unavailable, so thermal bypass stayed off.</string>
+    <string name="pause_hot">The pause ended. The battery was at %1$s°C and the chip was at %2$s°C. Thermal bypass stayed off.</string>
+    <string name="pause_still_hot">The phone is still hot. Thermal bypass stayed off.</string>
+</resources>

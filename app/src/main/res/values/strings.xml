@@ -1,0 +1,112 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-US">
+    <!-- Everyday controls. Alerts and presets have their own files. -->
+
+    <!-- CPU & GPU Clocks -->
+    <string name="cluster_walt_guard_hint">Only compatible governors are shown.</string>
+    <string name="gpu_min_label">Minimum</string>
+    <string name="gpu_max_label">Maximum</string>
+    <string name="boot_on">At boot · On</string>
+    <string name="boot_off">At boot · Off</string>
+
+    <!-- HyPer Priority Lanes -->
+    <string name="priority_worker_stopped_title">Priority stopped</string>
+    <string name="priority_worker_stopped_body">Recover restarts the worker with your saved limits.</string>
+    <string name="priority_cpu_title">CPU priority</string>
+    <string name="priority_cpu_detail">Sets one limit across CPU clusters. Off releases it.</string>
+    <string name="priority_cpu_separate_max">CPU 7 is set to %1$s MHz under Clocks.</string>
+    <string name="priority_cpu_freq_label">Shared maximum</string>
+    <string name="priority_little_title">LITTLE headroom</string>
+    <string name="priority_little_detail">Lifts Samsung’s limit on the small cores. Off restores it.</string>
+    <string name="priority_gpu_title">GPU priority</string>
+    <string name="priority_gpu_detail">Holds this GPU limit. Off releases it.</string>
+    <string name="priority_gpu_freq_label">Priority maximum</string>
+
+    <!-- Display Refresh Rate -->
+    <string name="display_title">Refresh rate</string>
+    <string name="display_checking">Checking display settings…</string>
+    <string name="display_system">System</string>
+    <string name="display_needs_module">Activate the module to change refresh rate.</string>
+    <string name="display_retry_modes">Retry</string>
+    <string name="display_power_title">While power saving is on</string>
+    <string name="display_power_allow_120">Allow 120 Hz</string>
+    <string name="display_power_limit_60">Limit 60 Hz</string>
+
+    <!-- Samsung Performance -->
+    <string name="samsung_perf_title">Samsung performance</string>
+    <string name="samsung_profile_label">Performance profile</string>
+    <string name="samsung_profile_standard">Standard</string>
+    <string name="samsung_profile_light">Light</string>
+    <string name="samsung_processing_label">Processing speed</string>
+    <string name="samsung_processing_optimized">Optimized</string>
+    <string name="samsung_processing_high">High</string>
+    <string name="samsung_processing_maximum">Maximum</string>
+    <string name="processing_support_title">Make High and Maximum work</string>
+    <string name="processing_support_detail">This firmware leaves them out. Turns them on inside Samsung\'s Device Health, which restarts once. Expect more heat and battery use.</string>
+    <string name="processing_support_needs_hook">Needs the Device Health hook: enable Tweaks in LSPosed or Vector for Samsung Device Health.</string>
+    <string name="processing_support_not_applied">Turned on, but Device Health has not picked it up. Turn it off and on again.</string>
+    <string name="processing_support_on">High and Maximum now work.</string>
+    <string name="processing_support_off">High and Maximum are ignored again, as Samsung ships it.</string>
+    <string name="processing_support_failed">Could not restart Samsung\'s Device Health.</string>
+    <string name="processing_support_no_hook">Device Health restarted without the Tweaks hook, so this was turned back off.</string>
+    <string name="processing_active_now">In use now: %1$s</string>
+
+    <!-- SDHMS Thermal Hook -->
+    <string name="sdhms_title">Samsung heat limits</string>
+    <string name="sdhms_subtitle">On applies your choices. Off lets Samsung decide.</string>
+    <string name="sdhms_inactive_hint">Enable Tweaks for Samsung Device Health Manager in LSPosed, then reboot.</string>
+    <string name="sdhms_core_unavailable_hint">Waiting for Samsung (%1$s). Settings saved.</string>
+    <string name="sdhms_heat_threshold_label">Throttle earlier (−) or later (+)</string>
+    <string name="sdhms_delta_stock">0°C · Stock</string>
+    <string name="sdhms_brightness_title">Reduce screen dimming</string>
+    <string name="sdhms_modem_title">Reduce mobile data throttling</string>
+    <string name="sdhms_modem_detail_pending">Applies when the modem is ready.</string>
+    <string name="sdhms_modem_detail_unavailable">Saved. Modem unavailable (%1$s).</string>
+    <string name="sdhms_multiwindow_title">Keep split screen and pop-ups open</string>
+    <string name="sdhms_cpu_cap_title">Skip Device Health’s CPU heat limit</string>
+    <string name="sdhms_gpu_cap_title">Skip Device Health’s GPU heat limit</string>
+    <string name="sdhms_charging_title">Relax charging limits</string>
+    <string name="sdhms_charging_detail">Samsung takes over above %1$d°C (Wired charging limit).</string>
+
+    <!-- Low-Level Thermal Bypass -->
+    <string name="thermal_bypass_title">Thermal bypass</string>
+    <string name="thermal_bypass_subtitle">On skips selected heat limits. Off restores cooling.</string>
+    <string name="thermal_bypass_warning_title">Bypass heat limits?</string>
+    <string name="thermal_bypass_warning_body">Bypassing cooling can damage hardware or cause a shutdown and data loss. Battery and modem protection stay on.\n\nSet a watchdog limit to stop bypass automatically.</string>
+    <string name="thermal_bypass_warning_confirm">Enable bypass</string>
+    <string name="thermal_bypass_cpu_tmu_title">Bypass CPU heat limits</string>
+    <string name="thermal_bypass_gpu_tmu_title">Bypass GPU heat limits</string>
+    <string name="thermal_bypass_aux_tmu_title">Bypass camera and AI heat limits</string>
+    <string name="thermal_bypass_aux_tmu_detail">Image processing and AI only. Camera can still limit CPU speed.</string>
+    <string name="thermal_bypass_nsp_detail">AI processor only on this phone.</string>
+    <string name="thermal_bypass_camera_cpu_detail">Skips ISP and NPU limits. Watchdog also tries to lift fixed camera CPU caps while cool and unplugged.</string>
+    <string name="thermal_bypass_direct_limits_title">Release selected CPU and GPU caps</string>
+    <string name="thermal_bypass_direct_limits_detail">Other services can set limits again.</string>
+    <string name="thermal_bypass_watchdog_title">Watchdog</string>
+    <string name="thermal_bypass_watchdog_detail">Off disables alerts, automatic stops and the charging guard.</string>
+    <string name="thermal_bypass_watchdog_detail_alive">Stops bypass only at the limits you set.</string>
+    <string name="thermal_watchdog_alerts_only">Both limits are off. You get heat alerts, but bypass stays on.</string>
+    <string name="thermal_bypass_bat_limit_label">Battery cutoff</string>
+    <string name="thermal_bypass_soc_limit_label">Chip cutoff</string>
+    <string name="thermal_off_detail">Off warns at 50°C for battery or 100°C for chip, then every 5°C higher.</string>
+    <string name="thermal_old_module">Update the module for heat alerts and timed pause.</string>
+    <string name="thermal_bypass_charging_guard_title">Charging guard</string>
+    <string name="thermal_bypass_charging_guard_detail">Relaxes wired charging limits. Off lets Samsung decide.</string>
+    <string name="thermal_bypass_charging_guard_active">Samsung takes over above %1$d°C. Charging and bypass can continue.</string>
+    <string name="thermal_bypass_charge_bat_limit_label">Wired charging limit</string>
+    <string name="thermal_bypass_limit_off">Off</string>
+    <string name="thermal_bypass_restore_action">Restore cooling</string>
+
+    <!-- Settings Sheet -->
+    <string name="settings_module_title">Companion module</string>
+    <string name="settings_module_desc_absent">Adds priority, refresh rate and apply at boot.</string>
+    <string name="settings_module_reboot_note">Activate now restarts workers without rebooting. A full reboot can remove temporary root.</string>
+    <string name="settings_module_activate">Activate now</string>
+    <string name="settings_polling_title">Clock update interval</string>
+    <string name="settings_polling_footer">Shorter intervals use more power.</string>
+    <string name="settings_dynamic_color_title">Use wallpaper colors</string>
+    <string name="settings_restore_defaults">Restore stock defaults</string>
+    <string name="settings_restore_dialog_body">Restores cooling and clock defaults. Turns off priority and clears pending changes.</string>
+    <string name="settings_restore_dialog_samsung">Also reset Samsung performance settings</string>
+    <string name="monitor_title">Background monitor</string>
+    <string name="monitor_description">Finish edits in the background and check bypass every minute. When off, reopen Tweaks to resume.</string>
+</resources>
