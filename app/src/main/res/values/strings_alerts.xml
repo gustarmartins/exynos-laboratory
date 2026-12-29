@@ -2,7 +2,7 @@
     <!-- Heat alerts, recovery choices and ongoing notifications. -->
 
     <!-- Settings Sheet -->
-    <string name="monitor_listening">Checking bypass, priority and unfinished changes.</string>
+    <string name="monitor_listening">Keeping priority lanes and thermal safety alive in the background. Tap Re-sync if Samsung resets your clocks.</string>
     <string name="monitor_status_channel">Background monitor</string>
     <string name="monitor_alert_channel">Thermal alerts and worker recovery</string>
     <string name="monitor_loss_title">Thermal bypass switched off</string>
@@ -13,9 +13,9 @@
     <string name="thermal_loss_keep_off">Keep off</string>
     <string name="thermal_loss_override">Re-enable without watchdog</string>
     <string name="thermal_loss_override_detail">No automatic stop, heat alerts or charging guard this session.</string>
-    <string name="monitor_recover">Recover priority workers</string>
-    <string name="monitor_stop">Stop monitor</string>
-    <string name="monitor_workers_ok">No priority worker needs recovery.</string>
+    <string name="monitor_recover">Re-sync lanes</string>
+    <string name="monitor_stop">Stop</string>
+    <string name="monitor_workers_ok">Priority lanes are healthy — nothing needed recovery.</string>
     <string name="monitor_read_failed">Open Exynos Laboratory to check the priority workers.</string>
     <string name="monitor_start_failed">Android could not start the background monitor.</string>
     <string name="monitor_paused_title">Background monitor paused</string>

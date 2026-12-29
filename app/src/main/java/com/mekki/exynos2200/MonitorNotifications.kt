@@ -53,7 +53,9 @@ internal object MonitorNotifications {
 
     fun ongoing(context: Context, message: String, enabled: Boolean, recovering: Boolean): Notification =
         builder(context, STATUS_CHANNEL).setContentTitle(context.getString(R.string.monitor_title))
-            .setContentText(message).setOnlyAlertOnce(true).setOngoing(true).setShowWhen(false)
+            .setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setOnlyAlertOnce(true).setOngoing(true).setShowWhen(false)
             .apply {
                 if (!recovering) addAction(action(context, PerfMonitorService.RECOVER, R.string.monitor_recover))
                 if (enabled) addAction(action(context, PerfMonitorService.STOP, R.string.monitor_stop))

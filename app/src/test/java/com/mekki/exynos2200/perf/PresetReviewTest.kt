@@ -26,7 +26,7 @@ class PresetReviewTest {
     private val state = PerfPresetsTest.presetTestState(moduleActive = true)
     private val preset = PerfPreset(
         id = "custom:review", name = "Review", summary = "Mine",
-        values = linkedMapOf("policy0.max" to "1824", "policy4.max" to "1824", "gpu.min" to "500", "gpu.max" to "999"),
+        values = linkedMapOf("policy0.max" to "1824", "policy4.max" to "2016", "gpu.min" to "500", "gpu.max" to "999"),
     )
 
     @Test
@@ -35,7 +35,7 @@ class PresetReviewTest {
         compose.setContent { PresetReviewContent(preset, state, onDismiss = {}, onApply = { applied++; assertEquals(preset, it) }) }
         compose.onNodeWithTag("preset-row-policy0.max").assertIsDisplayed()
         compose.onNodeWithTag("preset-row-gpu.range").assertIsDisplayed()
-        compose.onNodeWithText("404–807 MHz → 500–999 MHz").assertIsDisplayed()
+        compose.onNodeWithText("500–903 MHz → 500–999 MHz").assertIsDisplayed()
         assertEquals(0, applied)
         compose.onNodeWithText(app.resources.getQuantityString(R.plurals.preset_review_apply, 2, 2)).performClick()
         assertEquals(1, applied)

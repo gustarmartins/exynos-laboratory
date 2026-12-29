@@ -43,7 +43,7 @@
     <string name="ctl_frequency_worker_stopped_before_request_verification">Frequency worker stopped before request verification.</string>
     <string name="ctl_frequency_worker_receipt_could_not_be_reconciled">Frequency worker receipt could not be reconciled.</string>
     <string name="ctl_could_not_start_cpu_gpu_recovery_check_priority">Could not start CPU/GPU recovery. Check priority settings and retry.</string>
-    <string name="ctl_samsung_clock_controls_were_unavailable_use_recover_priority">Samsung clock controls were unavailable. Use Recover priority workers to retry.</string>
+    <string name="ctl_samsung_clock_controls_were_unavailable_use_recover_priority">Samsung clock controls were unavailable. Use Re-sync lanes to retry.</string>
     <string name="ctl_device_restarted_during_priority_recovery_review_current_settings">Device restarted during priority recovery. Review current settings.</string>
     <string name="ctl_samsung_took_too_long_to_list_the_old">Samsung took too long to list the old clock requests. No replacement worker was started.</string>
     <string name="ctl_priority_recovery_timed_out_before_all_clock_settings">Priority recovery timed out before all clock settings could be confirmed.</string>

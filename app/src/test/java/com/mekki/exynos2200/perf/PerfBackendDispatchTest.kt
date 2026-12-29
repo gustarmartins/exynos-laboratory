@@ -343,8 +343,8 @@ class PerfBackendDispatchTest {
     fun directRootCpuAndPresetWritesWorkWithoutModule() = runBlocking {
         val runner = RecordingRunner { cmd ->
             when {
-                "scaling_governor" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=1824000\n", "")
-                "sgpu" in cmd -> CommandResult(0, "GOV=sgpu_governor\nMIN=404000\nMAX=807000\n", "")
+                "scaling_governor" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=2016000\n", "")
+                "sgpu" in cmd -> CommandResult(0, "GOV=sgpu_governor\nMIN=500000\nMAX=903000\n", "")
                 else -> CommandResult(0, "", "")
             }
         }
@@ -366,8 +366,8 @@ class PerfBackendDispatchTest {
             when {
                 "kill -TERM" in cmd -> CommandResult(0, "OLD=100\nNEW=200\nAPPLIED=200\n", "")
                 "enhanced_processing 1" in cmd -> CommandResult(0, "ENH=1\nRESP=0\n", "")
-                "scaling_governor" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=1824000\n", "")
-                "sgpu" in cmd -> CommandResult(0, "GOV=sgpu_governor\nMIN=404000\nMAX=807000\n", "")
+                "scaling_governor" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=2016000\n", "")
+                "sgpu" in cmd -> CommandResult(0, "GOV=sgpu_governor\nMIN=500000\nMAX=903000\n", "")
                 else -> CommandResult(0, "", "")
             }
         }
@@ -774,9 +774,9 @@ class PerfBackendDispatchTest {
         val base = directRootExynosState()
         val driftedClusters = base.clusters.map { cluster ->
             when (cluster.id) {
-                "policy0" -> cluster.copy(saved = true, requestedMaxKhz = 1824000L, effectiveMaxKhz = 1824000L)
-                "policy4" -> cluster.copy(saved = true, requestedMaxKhz = 2208000L, effectiveMaxKhz = 2515000L)
-                "policy7" -> cluster.copy(saved = true, requestedMaxKhz = 2515000L, effectiveMaxKhz = 2707000L)
+                "policy0" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 1728000L, effectiveMaxKhz = 1728000L)
+                "policy4" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 2208000L, effectiveMaxKhz = 2515000L)
+                "policy7" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 2400000L, effectiveMaxKhz = 2707000L)
                 else -> cluster
             }
         }
@@ -797,8 +797,8 @@ class PerfBackendDispatchTest {
         val result = PerfBackend(runner).applyPreset(state, preset)
         assertTrue(result.ok, result.message)
         assertEquals(2, runner.commands.size)
-        assertTrue(runner.commands[0].contains("policy policy4 energy_aware 2208000"))
-        assertTrue(runner.commands[1].contains("policy policy7 energy_aware 2515000"))
+        assertTrue(runner.commands[0].contains("policy policy4 energy_step 2208000"))
+        assertTrue(runner.commands[1].contains("policy policy7 energy_step 2400000"))
     }
 
     @Test

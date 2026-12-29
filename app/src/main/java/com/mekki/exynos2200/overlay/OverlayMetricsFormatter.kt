@@ -122,7 +122,12 @@ object OverlayMetricsFormatter {
         val chips = formatChips(snapshot, config.enabledNotificationMetrics, clusterAttribution)
         if (chips.isEmpty()) return "Waiting for telemetry"
         val valid = chips.filter { it.value != "--" }.ifEmpty { chips }
-        return valid.joinToString(" · ") { "${it.label} ${it.value}" }
+        return valid.joinToString(" · ") { chip ->
+            when (chip.metric) {
+                OverlayMetric.TEMP_BATTERY_SKIN -> chip.value
+                else -> "${chip.label} ${chip.value}"
+            }
+        }
     }
 
     /**
