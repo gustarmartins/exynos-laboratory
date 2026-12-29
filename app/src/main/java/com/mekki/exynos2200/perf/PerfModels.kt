@@ -3,6 +3,7 @@ package com.mekki.exynos2200.perf
 import com.mekki.exynos2200.BuildConfig
 import com.mekki.exynos2200.appString
 import com.mekki.exynos2200.R
+import com.mekki.exynos2200.gos.GosUiState
 import androidx.annotation.StringRes
 
 import java.math.BigDecimal
@@ -502,6 +503,7 @@ data class ExynosPerfUiState(
     val display: DisplayRefreshState = DisplayRefreshState(),
     val readingDisplay: Boolean = false,
     val samsung: SamsungControlsState = SamsungControlsState(),
+    val gos: GosUiState = GosUiState(),
     val sdhms: SdhmsThermalState = SdhmsThermalState(),
     val thermalBypass: ThermalBypassState = ThermalBypassState(),
     val thermal: HardwareThermalSnapshot? = null,

@@ -1,0 +1,397 @@
+package com.mekki.exynos2200.gos
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.util.Base64
+import com.mekki.exynos2200.perf.ActionResult
+import com.mekki.exynos2200.root.RootCommandRunner
+import com.mekki.exynos2200.root.ShellLane
+import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+
+internal object GosParser {
+    private val gameManagerDssRegex = Regex("""^\s*\d+\s+(OFF|[0-9]+(?:\.[0-9]+)?)\s+\S+\s+(\S+)\s*$""")
+
+    /** Parses `dumpsys gamemanager` `Package Data in SGM` DSS fractions (e.g. `0.6148` -> `61.48f`). */
+    fun parseGameManagerDss(dump: String): Map<String, Float> {
+        val out = linkedMapOf<String, Float>()
+        var inGameSection = false
+        for (rawLine in dump.lineSequence()) {
+            val line = rawLine.trimEnd()
+            if (line.contains("Package Data in SGM")) {
+                inGameSection = true
+                continue
+            }
+            if (inGameSection && (line.startsWith("  SecGameFamily:") || line.startsWith("App Category"))) {
+                break
+            }
+            if (!inGameSection) continue
+            val m = gameManagerDssRegex.matchEntire(line) ?: continue
+            val dssToken = m.groupValues[1]
+            val pkg = m.groupValues[2]
+            if (dssToken == "OFF") {
+                out[pkg] = 100f
+            } else {
+                val frac = dssToken.toFloatOrNull()
+                if (frac != null && frac > 0f) {
+                    val pct = if (frac <= 1.05f) frac * 100f else frac
+                    out[pkg] = pct.coerceIn(1f, 100f)
+                }
+            }
+        }
+        return out
+    }
+
+    fun parseCsvFloats(raw: String?): List<Float> =
+        raw.orEmpty()
+            .split(',')
+            .mapNotNull { it.trim().removeSuffix("f").removeSuffix("F").toFloatOrNull() }
+
+    fun parseGlobal(json: JSONObject, autoTempRaw: Int? = null): GosGlobalState {
+        val flagsObj = json.optJSONObject("feature_flags")
+        val flags = linkedMapOf<String, GosFeatureFlag>()
+        if (flagsObj != null) {
+            val keys = flagsObj.keys()
+            while (keys.hasNext()) {
+                val name = keys.next()
+                val f = flagsObj.optJSONObject(name) ?: continue
+                flags[name] = GosFeatureFlag(
+                    name = name,
+                    available = f.optBoolean("available", false),
+                    forced = f.optBoolean("forced", false),
+                    inherited = f.optBoolean("inherited", false),
+                    enabledByServer = f.optBoolean("enabled_by_server", false),
+                    enabledByUser = f.optBoolean("enabled_by_user", false),
+                )
+            }
+        }
+        val ipmFlag = flags["ipm"]
+        val targetTemp = if (json.has("ipm_target_temp")) json.optInt("ipm_target_temp", -1).takeIf { it > 0 } else null
+        return GosGlobalState(
+            siopMode = GosSiopMode.fromWire(if (json.has("siop_mode")) json.optInt("siop_mode", 1) else null),
+            performanceMode = json.optInt("performance_mode", 1),
+            allowMoreHeatValue = json.optInt("allow_more_heat_value", 0),
+            allowMoreHeatAvailable = json.optBoolean("allow_more_heat_available", false),
+            customResolutionMode = json.optInt("custom_resolution_mode", 1),
+            customDss = json.optDouble("custom_dss_value", 100.0).toFloat(),
+            eachModeDss = parseCsvFloats(json.optString("each_mode_dss", "")),
+            customDfsMode = json.optInt("custom_dfs_mode", 1),
+            customDfs = json.optDouble("custom_dfs_value", 120.0).toFloat(),
+            eachModeDfs = parseCsvFloats(json.optString("each_mode_dfs", "")),
+            ipmEnabled = json.optBoolean("ipm", ipmFlag?.effectiveEnabled ?: false),
+            ipmForced = ipmFlag?.forced ?: false,
+            ipmTargetTempDeciC = targetTemp,
+            autoTempControl = GosAutoTempMode.fromWire(autoTempRaw),
+            deviceName = json.optString("device_name", ""),
+            featureFlags = flags,
+        )
+    }
+
+    fun parseGame(
+        packageName: String,
+        json: JSONObject,
+        appLabel: String = packageName,
+        liveDssPercent: Float? = null,
+    ): GosGamePolicy {
+        val flags = json.optJSONObject("feature_flags")
+        val resFlag = flags?.optJSONObject("resolution")
+        val dfsFlag = flags?.optJSONObject("dfs")
+        val siopFlag = flags?.optJSONObject("siop_mode")
+        return GosGamePolicy(
+            packageName = packageName,
+            appLabel = appLabel,
+            defaultDss = json.optDouble("default_dss_value", 100.0).toFloat(),
+            customDss = json.optDouble("custom_dss_value", 100.0).toFloat(),
+            liveGameManagerDss = liveDssPercent,
+            resolutionMode = json.optInt("custom_resolution_mode", 1),
+            resolutionUsingPkgValue = resFlag?.optBoolean("using_pkg_value", false) ?: false,
+            defaultDfs = json.optDouble("default_dfs_value", 120.0).toFloat(),
+            customDfs = json.optDouble("custom_dfs_value", 120.0).toFloat(),
+            dfsMode = json.optInt("custom_dfs_mode", 1),
+            dfsUsingPkgValue = dfsFlag?.optBoolean("using_pkg_value", false) ?: false,
+            customSiopMode = GosSiopMode.fromWire(
+                if (json.has("custom_siop_mode")) json.optInt("custom_siop_mode", 1) else null,
+            ),
+            siopUsingPkgValue = siopFlag?.optBoolean("using_pkg_value", false) ?: false,
+            allowMoreHeatValue = json.optInt("allow_more_heat_value", 0),
+            cpuMaxLevel = json.optInt("cpu_max_level", 4).coerceIn(1, 4),
+            gpuMaxLevel = json.optInt("gpu_max_level", 4).coerceIn(1, 4),
+            eachModeTargetShortSide = json.optString("each_mode_target_short_side", ""),
+        )
+    }
+
+    fun parseSnapshot(
+        snapshotJson: String,
+        liveDssByPackage: Map<String, Float> = emptyMap(),
+        autoTempRaw: Int? = null,
+        labelResolver: (String) -> String = { it },
+    ): Pair<GosGlobalState?, List<GosGamePolicy>> {
+        val root = JSONObject(snapshotJson)
+        val global = root.optJSONObject("global")?.let { parseGlobal(it, autoTempRaw) }
+        val pkgsObj = root.optJSONObject("packages")
+        val games = mutableListOf<GosGamePolicy>()
+        if (pkgsObj != null) {
+            val keys = pkgsObj.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next()
+                val obj = pkgsObj.optJSONObject(pkg) ?: continue
+                games += parseGame(
+                    packageName = pkg,
+                    json = obj,
+                    appLabel = labelResolver(pkg),
+                    liveDssPercent = liveDssByPackage[pkg],
+                )
+            }
+        }
+        games.sortWith(
+            compareByDescending<GosGamePolicy> { it.isDownscaled || it.isFpsCapped }
+                .thenBy { it.appLabel.lowercase() },
+        )
+        return global to games
+    }
+
+    fun extractIpcPayload(stdout: String): String? {
+        val line = stdout.lineSequence().firstOrNull { it.startsWith("GOS_OK:") } ?: return null
+        val b64 = line.removePrefix("GOS_OK:").trim()
+        if (b64.isEmpty()) return ""
+        return runCatching {
+            String(Base64.decode(b64, Base64.DEFAULT), StandardCharsets.UTF_8)
+        }.getOrNull()
+    }
+
+    fun extractIpcError(stdout: String, stderr: String): String? {
+        val combined = "$stderr\n$stdout"
+        return combined.lineSequence()
+            .firstOrNull { it.startsWith("GOS_ERR:") }
+            ?.removePrefix("GOS_ERR:")
+            ?.trim()
+    }
+}
+
+class GosBridge(
+    private val context: Context,
+    private val runner: RootCommandRunner,
+) {
+    private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    private val gosDbPath = "/data/data/com.samsung.android.game.gos/databases/gos-db.db"
+
+    private fun appProcessCmd(helperArgs: String): String {
+        val apkPath = shellQuote(context.applicationInfo.sourceDir)
+        return "unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH=$apkPath /system/bin/app_process /system/bin ${GosIpcHelper::class.java.name} $helperArgs 2>&1"
+    }
+
+    private fun snapshotDbCommand(): String = """
+        DB=$gosDbPath
+        if [ ! -f "${'$'}DB" ]; then
+            echo "GOS_ERR:GOS database not found"
+        else
+            TMP="/data/local/tmp/.exynos_gos_ro_${'$'}${'$'}"
+            rm -rf "${'$'}TMP" && mkdir -p "${'$'}TMP"
+            cp "${'$'}DB"* "${'$'}TMP/" 2>/dev/null || cp "${'$'}DB" "${'$'}TMP/gos-db.db"
+            ${appProcessCmd("snapshot \"${'$'}TMP/gos-db.db\"")}
+            rm -rf "${'$'}TMP"
+        fi
+    """.trimIndent()
+
+    private fun writeDbAndSyncCommand(command: String, payloadB64: String): String = """
+        DB=$gosDbPath
+        if [ ! -f "${'$'}DB" ]; then
+            echo "GOS_ERR:GOS database not found"
+        else
+            OWNER=${'$'}(stat -c '%u:%g' "${'$'}DB" 2>/dev/null || true)
+            ${appProcessCmd("write \"${'$'}DB\" ${shellQuote(command)} ${shellQuote(payloadB64)}")}
+            if [ -n "${'$'}OWNER" ]; then
+                chown "${'$'}OWNER" "${'$'}DB"* 2>/dev/null || true
+            fi
+            am startservice -n com.samsung.android.game.gos/.service.MainIntentService --ei type 9 >/dev/null 2>&1 || true
+        fi
+    """.trimIndent()
+
+    private fun resolveAppLabel(packageName: String): String = runCatching {
+        val pm = context.packageManager
+        val info = pm.getApplicationInfo(packageName, 0)
+        pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() } ?: packageName
+    }.getOrDefault(packageName)
+
+    private fun readGosPackageMeta(): Triple<Boolean, Boolean, String?> = runCatching {
+        val pm = context.packageManager
+        val pkgInfo = pm.getPackageInfo("com.samsung.android.game.gos", 0)
+        val enabled = pkgInfo.applicationInfo?.enabled ?: true
+        Triple(true, enabled, pkgInfo.versionName)
+    }.getOrElse {
+        if (it is PackageManager.NameNotFoundException) Triple(false, false, null)
+        else Triple(false, false, null)
+    }
+
+    suspend fun readState(): GosUiState {
+        val (installed, enabled, versionName) = readGosPackageMeta()
+        if (!installed) {
+            return GosUiState(supported = false, installed = false, enabled = false, loadedOnce = true)
+        }
+        if (!enabled) {
+            return GosUiState(
+                supported = true,
+                installed = true,
+                enabled = false,
+                versionName = versionName,
+                loadedOnce = true,
+                error = "Game Optimizing Service is disabled on this device.",
+            )
+        }
+        val cmd = buildString {
+            appendLine("echo '===AUTOTEMP==='")
+            appendLine("settings get secure game_auto_temperature_control 2>/dev/null || true")
+            appendLine("echo '===SGM==='")
+            appendLine("dumpsys gamemanager 2>/dev/null | head -n 120 || true")
+            appendLine("echo '===IPC==='")
+            appendLine(snapshotDbCommand())
+        }
+        val res = runner.run(ShellLane.CONTROL, cmd)
+        val out = res.stdout
+        val autoTempSection = out.substringAfter("===AUTOTEMP===", "").substringBefore("===SGM===").trim()
+        val sgmSection = out.substringAfter("===SGM===", "").substringBefore("===IPC===")
+        val ipcSection = out.substringAfter("===IPC===", out)
+
+        val autoTempRaw = autoTempSection.lineSequence().firstOrNull()?.trim()?.toIntOrNull()
+        val liveDss = GosParser.parseGameManagerDss(sgmSection)
+        val payload = GosParser.extractIpcPayload(ipcSection)
+        if (payload.isNullOrBlank()) {
+            val err = GosParser.extractIpcError(ipcSection, res.stderr)
+                ?: res.stderr.trim().ifEmpty { "GOS IPC returned no data." }
+            return GosUiState(
+                supported = true,
+                installed = true,
+                enabled = true,
+                versionName = versionName,
+                loadedOnce = true,
+                error = err,
+            )
+        }
+        return runCatching {
+            val (global, games) = GosParser.parseSnapshot(
+                snapshotJson = payload,
+                liveDssByPackage = liveDss,
+                autoTempRaw = autoTempRaw,
+                labelResolver = ::resolveAppLabel,
+            )
+            GosUiState(
+                supported = true,
+                installed = true,
+                enabled = true,
+                versionName = versionName,
+                loadedOnce = true,
+                global = global,
+                games = games,
+                error = null,
+            )
+        }.getOrElse { e ->
+            GosUiState(
+                supported = true,
+                installed = true,
+                enabled = true,
+                versionName = versionName,
+                loadedOnce = true,
+                error = "Failed to parse GOS state: ${e.message}",
+            )
+        }
+    }
+
+    private suspend fun callGos(command: String, payload: JSONObject): ActionResult {
+        val b64 = Base64.encodeToString(payload.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        val res = runner.run(ShellLane.CONTROL, writeDbAndSyncCommand(command, b64))
+        val reply = GosParser.extractIpcPayload(res.stdout)
+        if (reply == null) {
+            val err = GosParser.extractIpcError(res.stdout, res.stderr)
+                ?: res.stderr.trim().ifEmpty { "GOS command $command failed." }
+            return ActionResult.error(err)
+        }
+        val json = runCatching { JSONObject(reply) }.getOrNull()
+        if (json != null && json.has("successful") && !json.optBoolean("successful", true)) {
+            val comment = json.optString("comment", "").ifBlank { "GOS rejected $command." }
+            return ActionResult.error(comment)
+        }
+        return ActionResult.success(reply)
+    }
+
+    suspend fun setGlobalSiopMode(mode: GosSiopMode): ActionResult {
+        val payload = JSONObject().put("siop_mode", mode.wireValue)
+        return callGos("set_global_data", payload)
+    }
+
+    suspend fun setAllowMoreHeat(enabled: Boolean): ActionResult {
+        val value = if (enabled) 30 else 0
+        val payload = JSONObject()
+            .put("allow_more_heat_value", value)
+            .put(
+                "feature_flags",
+                JSONObject().put(
+                    "allow_more_heat",
+                    JSONObject().put("enabled_by_user", enabled),
+                ),
+            )
+        val res = callGos("set_global_data", payload)
+        if (res.ok) {
+            runner.run(ShellLane.CONTROL, "settings put secure allow_more_heat_value $value")
+        }
+        return res
+    }
+
+    suspend fun setAutoTempControl(mode: GosAutoTempMode): ActionResult {
+        val res = runner.run(
+            ShellLane.CONTROL,
+            "settings put secure game_auto_temperature_control ${mode.wireValue} && settings get secure game_auto_temperature_control",
+        )
+        val readback = res.stdout.trim().toIntOrNull()
+        return if (res.isSuccess && readback == mode.wireValue) {
+            ActionResult.success("Updated Game Auto Temperature Control.")
+        } else {
+            ActionResult.error(res.stderr.trim().ifEmpty { "Failed to update game_auto_temperature_control." })
+        }
+    }
+
+    suspend fun setGameResolution(packageName: String, dssPercent: Float?): ActionResult {
+        val resFlag = JSONObject()
+            .put("enabled_by_user", true)
+            .put("using_pkg_value", dssPercent != null)
+        val payload = JSONObject()
+            .put("package_name", packageName)
+            .put("feature_flags", JSONObject().put("resolution", resFlag))
+        if (dssPercent != null) {
+            payload.put("custom_dss_value", dssPercent.coerceIn(1f, 100f).toDouble())
+            payload.put("custom_resolution_mode", 4)
+        } else {
+            payload.put("custom_resolution_mode", 1)
+        }
+        return callGos("set_package_data", payload)
+    }
+
+    suspend fun setGameFpsCap(packageName: String, fps: Float?): ActionResult {
+        val dfsFlag = JSONObject()
+            .put("enabled_by_user", true)
+            .put("using_pkg_value", fps != null)
+        val payload = JSONObject()
+            .put("package_name", packageName)
+            .put("feature_flags", JSONObject().put("dfs", dfsFlag))
+        if (fps != null) {
+            payload.put("custom_dfs_value", fps.coerceIn(1f, 120f).toDouble())
+            payload.put("custom_dfs_mode", 4)
+        } else {
+            payload.put("custom_dfs_mode", 1)
+        }
+        return callGos("set_package_data", payload)
+    }
+
+    suspend fun setGameSiopMode(packageName: String, mode: GosSiopMode?): ActionResult {
+        val siopFlag = JSONObject()
+            .put("enabled_by_user", true)
+            .put("using_pkg_value", mode != null)
+        val payload = JSONObject()
+            .put("package_name", packageName)
+            .put("feature_flags", JSONObject().put("siop_mode", siopFlag))
+        if (mode != null) {
+            payload.put("custom_siop_mode", mode.wireValue)
+        }
+        return callGos("set_package_data", payload)
+    }
+}

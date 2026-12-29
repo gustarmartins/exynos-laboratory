@@ -1,0 +1,133 @@
+package com.mekki.exynos2200.gos
+
+import androidx.annotation.StringRes
+import com.mekki.exynos2200.R
+
+enum class GosSiopMode(
+    val wireValue: Int,
+    @StringRes val labelRes: Int,
+    @StringRes val summaryRes: Int,
+) {
+    BATTERY_SAVER(-1, R.string.gos_mode_battery, R.string.gos_mode_battery_summary),
+    BALANCED(0, R.string.gos_mode_balanced, R.string.gos_mode_balanced_summary),
+    PERFORMANCE(1, R.string.gos_mode_performance, R.string.gos_mode_performance_summary),
+    ;
+
+    companion object {
+        fun fromWire(value: Int?): GosSiopMode = when (value) {
+            -1 -> BATTERY_SAVER
+            0 -> BALANCED
+            else -> PERFORMANCE
+        }
+    }
+}
+
+enum class GosAutoTempMode(
+    val wireValue: Int,
+    @StringRes val labelRes: Int,
+) {
+    OFF(0, R.string.gos_auto_temp_off),
+    BRIGHTNESS(1, R.string.gos_auto_temp_brightness),
+    VOLUME(2, R.string.gos_auto_temp_volume),
+    BOTH(3, R.string.gos_auto_temp_both),
+    ;
+
+    companion object {
+        fun fromWire(value: Int?): GosAutoTempMode = entries.firstOrNull { it.wireValue == value } ?: OFF
+    }
+}
+
+data class GosFeatureFlag(
+    val name: String,
+    val available: Boolean,
+    val forced: Boolean,
+    val inherited: Boolean,
+    val enabledByServer: Boolean,
+    val enabledByUser: Boolean,
+) {
+    val effectiveEnabled: Boolean
+        get() = when {
+            !available -> false
+            forced -> enabledByServer
+            inherited -> enabledByUser
+            else -> enabledByUser
+        }
+}
+
+data class GosGlobalState(
+    val siopMode: GosSiopMode = GosSiopMode.PERFORMANCE,
+    val performanceMode: Int = 1,
+    val allowMoreHeatValue: Int = 0,
+    val allowMoreHeatAvailable: Boolean = false,
+    val customResolutionMode: Int = 1,
+    val customDss: Float = 100f,
+    val eachModeDss: List<Float> = emptyList(),
+    val customDfsMode: Int = 1,
+    val customDfs: Float = 120f,
+    val eachModeDfs: List<Float> = emptyList(),
+    val ipmEnabled: Boolean = false,
+    val ipmForced: Boolean = false,
+    val ipmTargetTempDeciC: Int? = null,
+    val autoTempControl: GosAutoTempMode = GosAutoTempMode.OFF,
+    val deviceName: String = "",
+    val featureFlags: Map<String, GosFeatureFlag> = emptyMap(),
+) {
+    val allowMoreHeatEnabled: Boolean get() = allowMoreHeatValue > 0
+}
+
+data class GosGamePolicy(
+    val packageName: String,
+    val appLabel: String = packageName,
+    val defaultDss: Float = 100f,
+    val customDss: Float = 100f,
+    val liveGameManagerDss: Float? = null,
+    val resolutionMode: Int = 1,
+    val resolutionUsingPkgValue: Boolean = false,
+    val defaultDfs: Float = 120f,
+    val customDfs: Float = 120f,
+    val dfsMode: Int = 1,
+    val dfsUsingPkgValue: Boolean = false,
+    val customSiopMode: GosSiopMode = GosSiopMode.PERFORMANCE,
+    val siopUsingPkgValue: Boolean = false,
+    val allowMoreHeatValue: Int = 0,
+    val cpuMaxLevel: Int = 4,
+    val gpuMaxLevel: Int = 4,
+    val eachModeTargetShortSide: String = "",
+) {
+    /**
+     * Effective render resolution percentage (1..100). Prefers live GameManagerService DSS when
+     * active (ground truth applied to the window surface), otherwise falls back to GOS policy.
+     */
+    val effectiveDssPercent: Float
+        get() = when {
+            liveGameManagerDss != null && liveGameManagerDss in 1f..100f -> liveGameManagerDss
+            resolutionUsingPkgValue && resolutionMode == 4 && customDss in 1f..100f -> customDss
+            defaultDss in 1f..100f -> defaultDss
+            else -> 100f
+        }
+
+    val effectiveFpsCap: Float
+        get() = when {
+            dfsUsingPkgValue && dfsMode == 4 && customDfs in 1f..120f -> customDfs
+            defaultDfs in 1f..120f -> defaultDfs
+            else -> 120f
+        }
+
+    val isDownscaled: Boolean get() = effectiveDssPercent < 99.5f
+    val isFpsCapped: Boolean get() = effectiveFpsCap < 119.5f
+}
+
+data class GosUiState(
+    val supported: Boolean = false,
+    val installed: Boolean = false,
+    val enabled: Boolean = false,
+    val versionName: String? = null,
+    val loading: Boolean = false,
+    val loadedOnce: Boolean = false,
+    val global: GosGlobalState? = null,
+    val games: List<GosGamePolicy> = emptyList(),
+    val error: String? = null,
+) {
+    val downscaledCount: Int get() = games.count { it.isDownscaled }
+    val fpsCappedCount: Int get() = games.count { it.isFpsCapped }
+}

@@ -192,6 +192,7 @@ import kotlin.math.roundToInt
 private enum class PerfTab(val labelRes: Int) {
     CLOCKS(R.string.tab_clocks),
     PRIORITY(R.string.tab_priority),
+    GOS(R.string.tab_gos),
     SYSTEM(R.string.tab_system),
 }
 
@@ -246,10 +247,11 @@ fun ExynosPerfScreen(
             }
         }
     }
-    LaunchedEffect(selectedTab, ui.phase, ui.bootId, ui.module.active) {
+    LaunchedEffect(selectedTab, ui.phase, ui.bootId, ui.module.active, ui.samsung.isSamsung) {
         if (ui.phase == HydrationPhase.READY) {
             when (selectedTab) {
                 PerfTab.PRIORITY -> vm.refreshPriorityStates()
+                PerfTab.GOS -> vm.refreshGos()
                 PerfTab.SYSTEM -> vm.refreshDisplayState()
                 else -> Unit
             }
@@ -666,10 +668,14 @@ private fun ReadyContent(
             onOpenSettings = onOpenSettings,
         )
 
+        val visibleTabs = remember(ui.samsung.isSamsung) {
+            if (ui.samsung.isSamsung) PerfTab.entries else PerfTab.entries.filter { it != PerfTab.GOS }
+        }
+        val activeTab = if (selectedTab in visibleTabs) selectedTab else PerfTab.CLOCKS
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth().testTag("section-tabs"),
         ) {
-            PerfTab.entries.forEachIndexed { index, tab ->
+            visibleTabs.forEachIndexed { index, tab ->
                 val tabLabel = when {
                     tab == PerfTab.PRIORITY && ui.priorityNeedsRecovery -> stringResource(R.string.tab_priority_alert)
                     tab == PerfTab.PRIORITY && ui.activePriorityCount > 0 ->
@@ -677,9 +683,9 @@ private fun ReadyContent(
                     else -> stringResource(tab.labelRes)
                 }
                 SegmentedButton(
-                    selected = selectedTab == tab,
+                    selected = activeTab == tab,
                     onClick = { onSelectTab(tab) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = PerfTab.entries.size),
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = visibleTabs.size),
                     icon = {},
                     modifier = Modifier.testTag("tab-${tab.name.lowercase(Locale.ROOT)}"),
                     label = { Text(tabLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -687,9 +693,10 @@ private fun ReadyContent(
             }
         }
 
-        when (selectedTab) {
+        when (activeTab) {
             PerfTab.CLOCKS -> ClocksTabContent(ui, vm, onOpenSettings)
             PerfTab.PRIORITY -> PriorityTabContent(ui, vm, onOpenSettings)
+            PerfTab.GOS -> GosTabContent(ui, vm)
             PerfTab.SYSTEM -> SystemTabContent(ui, vm, showDiagnostics, onToggleDiagnostics, onOpenSettings)
         }
     }
