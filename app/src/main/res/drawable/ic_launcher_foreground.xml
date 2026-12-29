@@ -1,12 +1,87 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Two rising bubbles above the rim (strictly inside 66dp circular safe zone) -->
     <path
-        android:fillColor="#0E141B"
-        android:pathData="M0,0h24v24h-24z" />
+        android:fillColor="#4DE8F0"
+        android:pathData="M51.6,30.4 A2,2 0 1,0 51.6,34.4 A2,2 0 1,0 51.6,30.4 Z" />
     <path
-        android:fillColor="#5CE1E6"
-        android:pathData="M13,3L6,14h5l-1,7 7,-11h-5l1,-7z" />
+        android:fillColor="#4DE8F0"
+        android:pathData="M56.6,24.2 A3,3 0 1,0 56.6,30.2 A3,3 0 1,0 56.6,24.2 Z" />
+
+    <!-- Liquid pool & submerged chipset clipped strictly inside flask cavity -->
+    <group>
+        <clip-path android:pathData="M48,39 L60,39 L60,52.5 L73.2,73.2 C74.8,75.7 73.1,79 70.1,79 L37.9,79 C34.9,79 33.2,75.7 34.8,73.2 L48,52.5 Z" />
+
+        <!-- Subtle translucent back wave -->
+        <path
+            android:fillAlpha="0.38"
+            android:fillColor="#4DE8F0"
+            android:pathData="M28,60.5 C38,64.5 47,55.5 57,57.5 C66,59.2 72,62 80,58.5 L80,82 L28,82 Z" />
+
+        <!-- Main cyan liquid body -->
+        <path
+            android:fillColor="#4DE8F0"
+            android:pathData="M28,59.5 C36,55 45,55.5 54,59.8 C63,64 71,63 80,58 L80,82 L28,82 Z" />
+
+        <!-- Gentle deeper cyan base tone -->
+        <path
+            android:fillAlpha="0.45"
+            android:fillColor="#1EC6DC"
+            android:pathData="M28,69 C42,66.5 66,72.5 80,68 L80,82 L28,82 Z" />
+
+        <!-- Minimal chipset nestled inside the liquid (negative-space die + pins) -->
+        <!-- Top & bottom pins -->
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M50.9,59.1 h0.2 a1,1 0 0,1 1,1 v1.0 a1,1 0 0,1 -1,1 h-0.2 a1,1 0 0,1 -1,-1 v-1.0 a1,1 0 0,1 1,-1 z" />
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M56.9,59.1 h0.2 a1,1 0 0,1 1,1 v1.0 a1,1 0 0,1 -1,1 h-0.2 a1,1 0 0,1 -1,-1 v-1.0 a1,1 0 0,1 1,-1 z" />
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M50.9,72.4 h0.2 a1,1 0 0,1 1,1 v1.0 a1,1 0 0,1 -1,1 h-0.2 a1,1 0 0,1 -1,-1 v-1.0 a1,1 0 0,1 1,-1 z" />
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M56.9,72.4 h0.2 a1,1 0 0,1 1,1 v1.0 a1,1 0 0,1 -1,1 h-0.2 a1,1 0 0,1 -1,-1 v-1.0 a1,1 0 0,1 1,-1 z" />
+        <!-- Left & right pins -->
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M46.2,63.6 h1.0 a1,1 0 0,1 1,1 v0.2 a1,1 0 0,1 -1,1 h-1.0 a1,1 0 0,1 -1,-1 v-0.2 a1,1 0 0,1 1,-1 z" />
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M46.2,68.7 h1.0 a1,1 0 0,1 1,1 v0.2 a1,1 0 0,1 -1,1 h-1.0 a1,1 0 0,1 -1,-1 v-0.2 a1,1 0 0,1 1,-1 z" />
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M60.8,63.6 h1.0 a1,1 0 0,1 1,1 v0.2 a1,1 0 0,1 -1,1 h-1.0 a1,1 0 0,1 -1,-1 v-0.2 a1,1 0 0,1 1,-1 z" />
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M60.8,68.7 h1.0 a1,1 0 0,1 1,1 v0.2 a1,1 0 0,1 -1,1 h-1.0 a1,1 0 0,1 -1,-1 v-0.2 a1,1 0 0,1 1,-1 z" />
+        <!-- Rounded chip die -->
+        <path
+            android:fillColor="#0F1620"
+            android:pathData="M50.3,61.5 h7.4 a2.6,2.6 0 0,1 2.6,2.6 v6.3 a2.6,2.6 0 0,1 -2.6,2.6 h-7.4 a2.6,2.6 0 0,1 -2.6,-2.6 v-6.3 a2.6,2.6 0 0,1 2.6,-2.6 z" />
+        <!-- Inner cyan core -->
+        <path
+            android:fillColor="#4DE8F0"
+            android:pathData="M52.5,64.9 h3.0 a1.1,1.1 0 0,1 1.1,1.1 v2.5 a1.1,1.1 0 0,1 -1.1,1.1 h-3.0 a1.1,1.1 0 0,1 -1.1,-1.1 v-2.5 a1.1,1.1 0 0,1 1.1,-1.1 z" />
+    </group>
+
+    <!-- Bold clean Erlenmeyer flask outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44.2,39 L63.8,39"
+        android:strokeColor="#EDF4FA"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M48,39 L48,52.5 L34.8,73.2 C33.2,75.7 34.9,79 37.9,79 L70.1,79 C73.1,79 74.8,75.7 73.2,73.2 L60,52.5 L60,39"
+        android:strokeColor="#EDF4FA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
 </vector>
