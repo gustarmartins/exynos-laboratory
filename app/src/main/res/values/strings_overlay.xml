@@ -23,7 +23,7 @@
 
     <!-- Permissions -->
     <string name="overlay_perm_draw_title">Overlay permission required</string>
-    <string name="overlay_perm_draw_body">Allow Tweaks to draw over other apps to display the floating telemetry HUD.</string>
+    <string name="overlay_perm_draw_body">Allow Exynos Laboratory to draw over other apps to display the floating telemetry HUD.</string>
     <string name="overlay_perm_draw_action">Grant overlay access</string>
     <string name="overlay_perm_notif_title">Notification permission required</string>
     <string name="overlay_perm_notif_body">Allow notifications so live telemetry and its foreground service can stay visible.</string>

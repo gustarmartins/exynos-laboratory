@@ -7,7 +7,7 @@
     <string name="settings_toast_prepare_zip_failed">Failed to prepare module ZIP: %1$s</string>
 
     <!-- Control feedback and history -->
-    <string name="root_access_needed">Grant Tweaks root access, then tap Refresh.</string>
+    <string name="root_access_needed">Grant Exynos Laboratory root access, then tap Refresh.</string>
     <string name="sensors_unavailable">Thermal sensors unavailable</string>
     <string name="gpu_save_mismatch">Could not confirm the saved GPU clocks.</string>
     <string name="cpu_save_mismatch">Check the saved maximum for %1$s.</string>
@@ -191,7 +191,7 @@
     <string name="cpu_readback_missing">Could not confirm the CPU ceiling for %1$s.</string>
     <string name="gpu_direct_unconfirmed">Could not verify the GPU governor and frequency range.</string>
     <string name="gpu_effective_range">The driver reports %1$s. Another limit may be active.</string>
-    <string name="bypass_unsupported">This phone does not expose heat limits that Tweaks can bypass.</string>
+    <string name="bypass_unsupported">This phone does not expose heat limits that Exynos Laboratory can bypass.</string>
 
     <!-- Companion module responses. The matching protocol keys stay in ControllerMessages.kt. -->
     <string name="overview_clock_temperature">%1$s · %2$s</string>

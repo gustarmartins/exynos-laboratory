@@ -2,8 +2,9 @@
     <!-- Navigation, short actions, accessibility labels and live status. -->
 
     <!-- App & System -->
-    <string name="app_name">tweak-exynos2200</string>
-    <string name="perf_tile_label">Exynos 2200 Perf</string>
+    <string name="app_name">Exynos Laboratory</string>
+    <string name="launcher_label">Exynos Lab</string>
+    <string name="perf_tile_label">Exynos Lab</string>
     <string name="xposed_description">SDHMS thermal threshold and throttling release hook for Samsung Exynos 2200 devices</string>
 
     <!-- Common Actions -->
@@ -42,7 +43,7 @@
 
     <!-- No Root View -->
     <string name="no_root_title">Root access required</string>
-    <string name="no_root_body">Grant Tweaks root access in your root manager.</string>
+    <string name="no_root_body">Grant Exynos Laboratory root access in your root manager.</string>
     <string name="no_root_retry">Try again</string>
 
     <!-- Overview & Thermal Strip -->
@@ -90,7 +91,7 @@
     <string name="live_clock_limited">limited to %1$s</string>
     <string name="live_clock_limited_by">limited to %1$s by %2$s</string>
     <string name="live_clock_range">%1$s–%2$s</string>
-    <string name="clock_stock_detail">Tweaks sets no limit here. The governor and Samsung\'s own limits decide.</string>
+    <string name="clock_stock_detail">Exynos Laboratory sets no limit here. The governor and Samsung\'s own limits decide.</string>
     <string name="clock_saved_idle">%1$s MHz is saved but hasn\'t been applied since the restart.</string>
     <string name="cd_clock_to_stock">Return to stock: %1$s</string>
     <string name="action_use">Use</string>
@@ -199,7 +200,7 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_restore_dialog_title">Restore stock defaults?</string>
-    <string name="settings_footer_version">tweak-exynos2200 v%1$s (%2$d) · %3$s (%4$s) · Android %5$s</string>
+    <string name="settings_footer_version">Exynos Laboratory v%1$s (%2$d) · %3$s (%4$s) · Android %5$s</string>
     <string name="settings_chooser_open_zip">Open module ZIP with KernelSU / root manager</string>
     <string name="settings_chooser_send_zip">Send module ZIP to KernelSU / root manager</string>
     <string name="gpu_floor_sources">Minimum clocks · Samsung %1$s MHz · devfreq %2$s MHz</string>

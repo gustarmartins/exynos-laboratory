@@ -86,14 +86,14 @@
     <string name="sdhms_no_feature_limits">None reported</string>
     <string name="android_skin_severity">Surface heat · %1$s</string>
     <string name="samsung_install_standby">Samsung install standby · %1$d ms</string>
-    <string name="pending_write_failed">Could not save %1$s for recovery. Keep Tweaks open until it finishes.</string>
+    <string name="pending_write_failed">Could not save %1$s for recovery. Keep Exynos Laboratory open until it finishes.</string>
     <string name="pending_resume">Resuming the unfinished %1$s change.</string>
     <string name="pending_completed">%1$s was already applied.</string>
     <string name="pending_check">Could not confirm %1$s. Check the current value before trying again.</string>
     <string name="pending_discarded">Skipped an old %1$s change because the device or session changed.</string>
 
     <!-- Activity log -->
-    <string name="log_start">Tweaks started. Version %1$s.</string>
+    <string name="log_start">Exynos Laboratory started. Version %1$s.</string>
     <string name="log_monitor_stop">Background monitor stopped.</string>
     <string name="log_monitor_paused">Android blocked background monitor restart. Paused until reopened.</string>
     <string name="log_read_bypass_failed">Could not read bypass status.</string>

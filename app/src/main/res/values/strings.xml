@@ -42,18 +42,18 @@
     <string name="samsung_processing_maximum">Maximum</string>
     <string name="processing_support_title">Make High and Maximum work</string>
     <string name="processing_support_detail">This firmware leaves them out. Turns them on inside Samsung\'s Device Health, which restarts once. Expect more heat and battery use.</string>
-    <string name="processing_support_needs_hook">Needs the Device Health hook: enable Tweaks in LSPosed or Vector for Samsung Device Health.</string>
+    <string name="processing_support_needs_hook">Needs the Device Health hook: enable Exynos Laboratory in LSPosed or Vector for Samsung Device Health.</string>
     <string name="processing_support_not_applied">Turned on, but Device Health has not picked it up. Turn it off and on again.</string>
     <string name="processing_support_on">High and Maximum now work.</string>
     <string name="processing_support_off">High and Maximum are ignored again, as Samsung ships it.</string>
     <string name="processing_support_failed">Could not restart Samsung\'s Device Health.</string>
-    <string name="processing_support_no_hook">Device Health restarted without the Tweaks hook, so this was turned back off.</string>
+    <string name="processing_support_no_hook">Device Health restarted without the Exynos Laboratory hook, so this was turned back off.</string>
     <string name="processing_active_now">In use now: %1$s</string>
 
     <!-- SDHMS Thermal Hook -->
     <string name="sdhms_title">Samsung heat limits</string>
     <string name="sdhms_subtitle">On applies your choices. Off lets Samsung decide.</string>
-    <string name="sdhms_inactive_hint">Enable Tweaks for Samsung Device Health Manager in LSPosed, then reboot.</string>
+    <string name="sdhms_inactive_hint">Enable Exynos Laboratory for Samsung Device Health Manager in LSPosed, then reboot.</string>
     <string name="sdhms_core_unavailable_hint">Waiting for Samsung (%1$s). Settings saved.</string>
     <string name="sdhms_heat_threshold_label">Throttle earlier (−) or later (+)</string>
     <string name="sdhms_delta_stock">0°C · Stock</string>
@@ -108,5 +108,5 @@
     <string name="settings_restore_dialog_body">Restores cooling and clock defaults. Turns off priority and clears pending changes.</string>
     <string name="settings_restore_dialog_samsung">Also reset Samsung performance settings</string>
     <string name="monitor_title">Background monitor</string>
-    <string name="monitor_description">Finish edits in the background and check bypass every minute. When off, reopen Tweaks to resume.</string>
+    <string name="monitor_description">Finish edits in the background and check bypass every minute. When off, reopen Exynos Laboratory to resume.</string>
 </resources>

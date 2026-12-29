@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/app-icon.png" alt="Exynos 2200 Tweaks icon" width="112" height="112" />
+<img src="docs/assets/app-icon.png" alt="Tweak Your Exynos — Exynos Laboratory icon" width="112" height="112" />
 
-# Exynos 2200 Tweaks
+# Tweak Your Exynos
+
+### Exynos Laboratory
 
 **A root app for CPU, GPU, Samsung HyPer, refresh rate and thermal controls on Samsung Galaxy phones with the Exynos 2200.**
 

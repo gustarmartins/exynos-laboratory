@@ -16,7 +16,7 @@
     <string name="monitor_recover">Recover priority workers</string>
     <string name="monitor_stop">Stop monitor</string>
     <string name="monitor_workers_ok">No priority worker needs recovery.</string>
-    <string name="monitor_read_failed">Open Tweaks to check the priority workers.</string>
+    <string name="monitor_read_failed">Open Exynos Laboratory to check the priority workers.</string>
     <string name="monitor_start_failed">Android could not start the background monitor.</string>
     <string name="monitor_paused_title">Background monitor paused</string>
     <string name="monitor_paused_body">Android blocked background restart. Tap to resume.</string>
