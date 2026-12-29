@@ -117,6 +117,7 @@ class GosBridgeTest {
             snapshotJson = snapshot,
             liveDssByPackage = liveDss,
             autoTempRaw = 0,
+            secureAllowMoreHeat = 30,
             labelResolver = {
                 when (it) {
                     "com.alpha.clean" -> "Alpha Clean"
@@ -131,7 +132,9 @@ class GosBridgeTest {
         assertEquals(GosSiopMode.PERFORMANCE, global.siopMode)
         assertTrue(global.ipmForced)
         assertTrue(global.ipmEnabled)
-        assertFalse(global.allowMoreHeatEnabled)
+        assertEquals(0, global.allowMoreHeatValue)
+        assertEquals(30, global.effectiveAllowMoreHeatValue)
+        assertTrue(global.allowMoreHeatEnabled)
         assertEquals(GosAutoTempMode.OFF, global.autoTempControl)
         assertEquals(listOf(120f, 120f, 120f, 30f), global.eachModeDfs)
 

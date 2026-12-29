@@ -6,11 +6,12 @@ import com.mekki.exynos2200.R
 enum class GosSiopMode(
     val wireValue: Int,
     @StringRes val labelRes: Int,
+    @StringRes val shortLabelRes: Int,
     @StringRes val summaryRes: Int,
 ) {
-    BATTERY_SAVER(-1, R.string.gos_mode_battery, R.string.gos_mode_battery_summary),
-    BALANCED(0, R.string.gos_mode_balanced, R.string.gos_mode_balanced_summary),
-    PERFORMANCE(1, R.string.gos_mode_performance, R.string.gos_mode_performance_summary),
+    BATTERY_SAVER(-1, R.string.gos_mode_battery, R.string.gos_mode_battery_short, R.string.gos_mode_battery_summary),
+    BALANCED(0, R.string.gos_mode_balanced, R.string.gos_mode_balanced_short, R.string.gos_mode_balanced_summary),
+    PERFORMANCE(1, R.string.gos_mode_performance, R.string.gos_mode_performance_short, R.string.gos_mode_performance_summary),
     ;
 
     companion object {
@@ -58,6 +59,7 @@ data class GosGlobalState(
     val siopMode: GosSiopMode = GosSiopMode.PERFORMANCE,
     val performanceMode: Int = 1,
     val allowMoreHeatValue: Int = 0,
+    val secureAllowMoreHeatValue: Int? = null,
     val allowMoreHeatAvailable: Boolean = false,
     val customResolutionMode: Int = 1,
     val customDss: Float = 100f,
@@ -72,7 +74,10 @@ data class GosGlobalState(
     val deviceName: String = "",
     val featureFlags: Map<String, GosFeatureFlag> = emptyMap(),
 ) {
-    val allowMoreHeatEnabled: Boolean get() = allowMoreHeatValue > 0
+    /** Effective +°C*10 headroom across Global DB and Settings.Secure (Game Booster writes the latter). */
+    val effectiveAllowMoreHeatValue: Int
+        get() = maxOf(allowMoreHeatValue, secureAllowMoreHeatValue ?: 0)
+    val allowMoreHeatEnabled: Boolean get() = effectiveAllowMoreHeatValue > 0
 }
 
 data class GosGamePolicy(

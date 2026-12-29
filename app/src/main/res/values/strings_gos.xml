@@ -14,10 +14,13 @@
     <string name="gos_global_title">Global game policy</string>
     <string name="gos_mode_label">Performance profile (siop_mode)</string>
     <string name="gos_mode_battery">Battery</string>
+    <string name="gos_mode_battery_short">Saver</string>
     <string name="gos_mode_battery_summary">Profile.LOW · -2 CPU level · caps games to 30 FPS via SurfaceFlinger DFS.</string>
     <string name="gos_mode_balanced">Balanced</string>
+    <string name="gos_mode_balanced_short">Balanced</string>
     <string name="gos_mode_balanced_summary">Profile.HIGH · Dynamic SPA ON · scales clocks and MIGOV target FPS mid-session.</string>
     <string name="gos_mode_performance">Performance</string>
+    <string name="gos_mode_performance_short">Perf</string>
     <string name="gos_mode_performance_summary">Profile.ULTRA · +2 CPU level · still enforces ~42°C LRPST and per-game DSS scaling.</string>
     <string name="gos_more_heat_title">Alternate thermal headroom (+3°C)</string>
     <string name="gos_more_heat_summary">Sets allow_more_heat_value (+3.0°C LRPST headroom for GOS SPA).</string>

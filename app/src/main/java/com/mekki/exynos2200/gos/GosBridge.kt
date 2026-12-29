@@ -47,7 +47,11 @@ internal object GosParser {
             .split(',')
             .mapNotNull { it.trim().removeSuffix("f").removeSuffix("F").toFloatOrNull() }
 
-    fun parseGlobal(json: JSONObject, autoTempRaw: Int? = null): GosGlobalState {
+    fun parseGlobal(
+        json: JSONObject,
+        autoTempRaw: Int? = null,
+        secureAllowMoreHeat: Int? = null,
+    ): GosGlobalState {
         val flagsObj = json.optJSONObject("feature_flags")
         val flags = linkedMapOf<String, GosFeatureFlag>()
         if (flagsObj != null) {
@@ -71,6 +75,7 @@ internal object GosParser {
             siopMode = GosSiopMode.fromWire(if (json.has("siop_mode")) json.optInt("siop_mode", 1) else null),
             performanceMode = json.optInt("performance_mode", 1),
             allowMoreHeatValue = json.optInt("allow_more_heat_value", 0),
+            secureAllowMoreHeatValue = secureAllowMoreHeat,
             allowMoreHeatAvailable = json.optBoolean("allow_more_heat_available", false),
             customResolutionMode = json.optInt("custom_resolution_mode", 1),
             customDss = json.optDouble("custom_dss_value", 100.0).toFloat(),
@@ -124,10 +129,13 @@ internal object GosParser {
         snapshotJson: String,
         liveDssByPackage: Map<String, Float> = emptyMap(),
         autoTempRaw: Int? = null,
+        secureAllowMoreHeat: Int? = null,
         labelResolver: (String) -> String = { it },
     ): Pair<GosGlobalState?, List<GosGamePolicy>> {
         val root = JSONObject(snapshotJson)
-        val global = root.optJSONObject("global")?.let { parseGlobal(it, autoTempRaw) }
+        val global = root.optJSONObject("global")?.let {
+            parseGlobal(it, autoTempRaw = autoTempRaw, secureAllowMoreHeat = secureAllowMoreHeat)
+        }
         val pkgsObj = root.optJSONObject("packages")
         val games = mutableListOf<GosGamePolicy>()
         if (pkgsObj != null) {
@@ -145,7 +153,7 @@ internal object GosParser {
         }
         games.sortWith(
             compareByDescending<GosGamePolicy> { it.isGosForcedDownscale }
-                .thenByDescending { it.isUserCustomDownscale || it.isFpsCapped }
+                .thenByDescending { it.isUserCustomDownscale || it.isFpsCapped || it.siopUsingPkgValue }
                 .thenBy { it.appLabel.lowercase() },
         )
         return global to games
@@ -195,7 +203,32 @@ class GosBridge(
         fi
     """.trimIndent()
 
-    private fun writeDbAndSyncCommand(command: String, payloadB64: String): String = """
+    private fun writeDbAndSyncCommand(
+        command: String,
+        payloadB64: String,
+        reloadPkg: String? = null,
+        reloadForegroundGame: Boolean = false,
+    ): String {
+        val reloadSnippet = when {
+            reloadPkg != null -> """
+                FG_PKG=${'$'}(dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity | sed -n 's/.* u[0-9][0-9]* \([^\/ ]*\)\/.*/\1/p')
+                if [ "${'$'}FG_PKG" = ${shellQuote(reloadPkg)} ]; then
+                    am startservice -n com.samsung.android.game.gos/.service.GameIntentService --ei type 1 --es pkgName "${'$'}FG_PKG" >/dev/null 2>&1 || true
+                    sleep 0.15
+                    am startservice -n com.samsung.android.game.gos/.service.GameIntentService --ei type 0 --es pkgName "${'$'}FG_PKG" >/dev/null 2>&1 || true
+                fi
+            """.trimIndent()
+            reloadForegroundGame -> """
+                FG_PKG=${'$'}(dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity | sed -n 's/.* u[0-9][0-9]* \([^\/ ]*\)\/.*/\1/p')
+                if [ -n "${'$'}FG_PKG" ] && dumpsys gamemanager 2>/dev/null | head -n 120 | grep -Fq " ${'$'}FG_PKG"; then
+                    am startservice -n com.samsung.android.game.gos/.service.GameIntentService --ei type 1 --es pkgName "${'$'}FG_PKG" >/dev/null 2>&1 || true
+                    sleep 0.15
+                    am startservice -n com.samsung.android.game.gos/.service.GameIntentService --ei type 0 --es pkgName "${'$'}FG_PKG" >/dev/null 2>&1 || true
+                fi
+            """.trimIndent()
+            else -> ""
+        }
+        return """
         DB=$gosDbPath
         if [ ! -f "${'$'}DB" ]; then
             echo "GOS_ERR:GOS database not found"
@@ -206,9 +239,11 @@ class GosBridge(
                 chown "${'$'}OWNER" "${'$'}DB"* 2>/dev/null || true
             fi
             am startservice -n com.samsung.android.game.gos/.service.MainIntentService --ei type 9 >/dev/null 2>&1 || true
+            $reloadSnippet
             sleep 0.45
         fi
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     private fun resolveAppLabel(packageName: String): String = runCatching {
         val pm = context.packageManager
@@ -246,16 +281,20 @@ class GosBridge(
             appendLine(snapshotDbCommand())
             appendLine("echo '===AUTOTEMP==='")
             appendLine("settings get secure game_auto_temperature_control 2>/dev/null || true")
+            appendLine("echo '===MOREHEAT==='")
+            appendLine("settings get secure allow_more_heat_value 2>/dev/null || true")
             appendLine("echo '===SGM==='")
             appendLine("dumpsys gamemanager 2>/dev/null | head -n 120 || true")
         }
         val res = runner.run(ShellLane.CONTROL, cmd)
         val out = res.stdout
         val ipcSection = out.substringAfter("===IPC===", out).substringBefore("===AUTOTEMP===")
-        val autoTempSection = out.substringAfter("===AUTOTEMP===", "").substringBefore("===SGM===").trim()
+        val autoTempSection = out.substringAfter("===AUTOTEMP===", "").substringBefore("===MOREHEAT===").trim()
+        val moreHeatSection = out.substringAfter("===MOREHEAT===", "").substringBefore("===SGM===").trim()
         val sgmSection = out.substringAfter("===SGM===", "")
 
         val autoTempRaw = autoTempSection.lineSequence().firstOrNull()?.trim()?.toIntOrNull()
+        val secureAllowMoreHeat = moreHeatSection.lineSequence().firstOrNull()?.trim()?.toIntOrNull()
         val liveDss = GosParser.parseGameManagerDss(sgmSection)
         val payload = GosParser.extractIpcPayload(ipcSection)
         if (payload.isNullOrBlank()) {
@@ -275,6 +314,7 @@ class GosBridge(
                 snapshotJson = payload,
                 liveDssByPackage = liveDss,
                 autoTempRaw = autoTempRaw,
+                secureAllowMoreHeat = secureAllowMoreHeat,
                 labelResolver = ::resolveAppLabel,
             )
             GosUiState(
@@ -299,9 +339,22 @@ class GosBridge(
         }
     }
 
-    private suspend fun callGos(command: String, payload: JSONObject): ActionResult {
+    private suspend fun callGos(
+        command: String,
+        payload: JSONObject,
+        reloadPkg: String? = null,
+        reloadForegroundGame: Boolean = false,
+    ): ActionResult {
         val b64 = Base64.encodeToString(payload.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
-        val res = runner.run(ShellLane.CONTROL, writeDbAndSyncCommand(command, b64))
+        val res = runner.run(
+            ShellLane.CONTROL,
+            writeDbAndSyncCommand(
+                command = command,
+                payloadB64 = b64,
+                reloadPkg = reloadPkg,
+                reloadForegroundGame = reloadForegroundGame,
+            ),
+        )
         val reply = GosParser.extractIpcPayload(res.stdout)
         if (reply == null) {
             val err = GosParser.extractIpcError(res.stdout, res.stderr)
@@ -318,7 +371,7 @@ class GosBridge(
 
     suspend fun setGlobalSiopMode(mode: GosSiopMode): ActionResult {
         val payload = JSONObject().put("siop_mode", mode.wireValue)
-        return callGos("set_global_data", payload)
+        return callGos("set_global_data", payload, reloadForegroundGame = true)
     }
 
     suspend fun setAllowMoreHeat(enabled: Boolean): ActionResult {
@@ -332,7 +385,7 @@ class GosBridge(
                     JSONObject().put("enabled_by_user", enabled),
                 ),
             )
-        val res = callGos("set_global_data", payload)
+        val res = callGos("set_global_data", payload, reloadForegroundGame = true)
         if (res.ok) {
             runner.run(ShellLane.CONTROL, "settings put secure allow_more_heat_value $value")
         }
@@ -394,7 +447,7 @@ class GosBridge(
         if (mode != null) {
             payload.put("custom_siop_mode", mode.wireValue)
         }
-        return callGos("set_package_data", payload)
+        return callGos("set_package_data", payload, reloadPkg = packageName)
     }
 
     suspend fun toggleGlobalFeatureFlag(flag: GosFeatureFlag): ActionResult {
@@ -409,6 +462,6 @@ class GosBridge(
             "feature_flags",
             JSONObject().put(flag.name, entry),
         )
-        return callGos("set_global_data", payload)
+        return callGos("set_global_data", payload, reloadForegroundGame = true)
     }
 }

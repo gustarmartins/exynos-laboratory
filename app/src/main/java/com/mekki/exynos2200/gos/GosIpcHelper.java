@@ -203,6 +203,7 @@ public final class GosIpcHelper {
                     if (payload.has("allow_more_heat_value")) {
                         int heat = Math.max(0, payload.getInt("allow_more_heat_value"));
                         cv.put("allowMoreHeatValue", heat);
+                        cv.put("performanceMode", heat > 0 ? 2 : 1);
                         updated.add("allow_more_heat_value");
                     }
                     if (payload.has("custom_resolution_mode")) {

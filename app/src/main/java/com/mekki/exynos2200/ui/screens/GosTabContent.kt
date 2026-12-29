@@ -127,7 +127,7 @@ internal fun GosTabContent(
                             GosBadge(text = spaText, container = spaBg, content = spaFg)
                             g.ipmTargetTempDeciC?.let { deci ->
                                 val baseC = deci / 10f
-                                val effectiveC = baseC + (g.allowMoreHeatValue / 10f)
+                                val effectiveC = baseC + (g.effectiveAllowMoreHeatValue / 10f)
                                 val label = String.format(Locale.ROOT, "%.0f°C LRPST", effectiveC)
                                 GosBadge(
                                     text = label,
@@ -494,6 +494,20 @@ private fun GosGameRow(
                     )
                 }
                 GosBadge(text = resText, container = resBg, content = resFg)
+                if (game.siopUsingPkgValue) {
+                    val (modeBg, modeFg) = when (game.customSiopMode) {
+                        GosSiopMode.PERFORMANCE -> MaterialTheme.colorScheme.primaryContainer to
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        GosSiopMode.BALANCED -> MaterialTheme.colorScheme.secondaryContainer to
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        GosSiopMode.BATTERY_SAVER -> colors.warning.copy(alpha = 0.18f) to colors.warning
+                    }
+                    GosBadge(
+                        text = stringResource(game.customSiopMode.shortLabelRes),
+                        container = modeBg,
+                        content = modeFg,
+                    )
+                }
                 if (game.isFpsCapped) {
                     GosBadge(
                         text = stringResource(R.string.gos_game_fps_badge, game.effectiveFpsCap.roundToInt()),
