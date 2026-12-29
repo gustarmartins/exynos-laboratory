@@ -105,6 +105,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -115,6 +116,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -145,11 +150,18 @@ import com.mekki.exynos2200.perf.SamsungControlsState
 import com.mekki.exynos2200.perf.SamsungCombo
 import com.mekki.exynos2200.perf.SamsungProcessingLevel
 import com.mekki.exynos2200.perf.BatteryChargingTelemetry
+import com.mekki.exynos2200.perf.BatteryPowerSample
+import com.mekki.exynos2200.perf.BatteryPowerTone
+import com.mekki.exynos2200.perf.PowerTelemetrySnapshot
+import com.mekki.exynos2200.perf.SocPowerRails
 import com.mekki.exynos2200.perf.ThermalBypassController
 import com.mekki.exynos2200.perf.ThermalBypassState
 import com.mekki.exynos2200.perf.ThrottleLimiter
 import com.mekki.exynos2200.perf.ThrottleSeverity
+import com.mekki.exynos2200.perf.formatCompactWatts
 import com.mekki.exynos2200.perf.hardwareTemperatureText
+import com.mekki.exynos2200.perf.STOCK_CLOCK
+import com.mekki.exynos2200.perf.stepUnder
 import com.mekki.exynos2200.perf.perfFrequencyArgument
 import com.mekki.exynos2200.perf.perfMhz
 import com.mekki.exynos2200.perf.perfRawFrequency
@@ -157,6 +169,7 @@ import com.mekki.exynos2200.ui.components.PerfFrequencyControl
 import com.mekki.exynos2200.ui.components.PresetReviewSheet
 import com.mekki.exynos2200.ui.components.PresetStatusLine
 import com.mekki.exynos2200.ui.components.SaveCurrentPresetDialog
+import com.mekki.exynos2200.ui.components.OutdatedModuleLabel
 import com.mekki.exynos2200.ui.components.presetDisplayName
 import com.mekki.exynos2200.ui.guide.GUIDE_INCLUDED
 import com.mekki.exynos2200.ui.guide.GuideInfoButton
@@ -184,12 +197,16 @@ private enum class PerfTab(val labelRes: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExynosPerfScreen(vm: ExynosPerfViewModel) {
+fun ExynosPerfScreen(
+    vm: ExynosPerfViewModel,
+    openOverlaySettingsSignal: Int = 0,
+) {
     val ui by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var live by rememberSaveable { mutableStateOf(true) }
     var selectedTab by rememberSaveable { mutableStateOf(PerfTab.CLOCKS) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showOverlaySettings by rememberSaveable { mutableStateOf(false) }
     var showSavePreset by rememberSaveable { mutableStateOf(false) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
     var guideArticle by rememberSaveable { mutableStateOf<String?>(null) }
@@ -207,6 +224,12 @@ fun ExynosPerfScreen(vm: ExynosPerfViewModel) {
         label = "hyper-backdrop-blur",
     )
 
+    LaunchedEffect(openOverlaySettingsSignal) {
+        if (openOverlaySettingsSignal > 0) {
+            showSettings = false
+            showOverlaySettings = true
+        }
+    }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             vm.refreshOnResume()
@@ -264,6 +287,10 @@ fun ExynosPerfScreen(vm: ExynosPerfViewModel) {
                 showSettings = false
                 openGuide(null)
             },
+            onOpenOverlaySettings = {
+                showSettings = false
+                showOverlaySettings = true
+            },
         )
     }
 
@@ -292,7 +319,9 @@ fun ExynosPerfScreen(vm: ExynosPerfViewModel) {
         )
     }
 
-    Box(
+    if (showOverlaySettings) {
+        OverlaySettingsScreen(onBack = { showOverlaySettings = false })
+    } else Box(
         modifier = Modifier
             .fillMaxSize()
             .then(if (backdropBlur > 0.dp) Modifier.blur(backdropBlur) else Modifier),
@@ -327,13 +356,17 @@ fun ExynosPerfScreen(vm: ExynosPerfViewModel) {
                                         stringResource(R.string.status_direct_root, liveOrPaused)
                                 }
                             }
-                            Text(
-                                modeLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (ui.phase == HydrationPhase.READY && ui.module.outdated) {
+                                OutdatedModuleLabel(ui.module.version, onUpdate = { showSettings = true })
+                            } else {
+                                Text(
+                                    modeLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     },
                     actions = {
@@ -822,6 +855,7 @@ private fun BannerCard(
 private fun LiveOverviewStrip(ui: ExynosPerfUiState) {
     val sample = ui.sample
     val thermal = ui.thermal
+    val power = sample?.power
     val colors = LocalExynosColors.current
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -867,37 +901,166 @@ private fun LiveOverviewStrip(ui: ExynosPerfUiState) {
             thermal.thermalStatus == 0 -> stringResource(R.string.thermal_none)
             else -> stringResource(R.string.thermal_live)
         }
+        val battTemp = thermal?.temperature("BATTERY")
+            ?: power?.battery?.tempDeciC?.let { it * 100L }
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("overview-power"),
         ) {
-            Row(
+            Column(
                 Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Row(
+                var statusLines by remember { mutableIntStateOf(1) }
+                val roomy = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 380f
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(R.string.overview_bat_temp, hardwareTemperatureText(thermal?.temperature("BATTERY"))),
+                        stringResource(R.string.overview_bat_temp, hardwareTemperatureText(battTemp)),
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(
                         stringResource(R.string.overview_skin_temp, hardwareTemperatureText(thermal?.temperature("SKIN"))),
                         style = MaterialTheme.typography.labelMedium,
                     )
+                    Text(
+                        statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = thermalColor,
+                        textAlign = if (roomy) TextAlign.End else TextAlign.Start,
+                        minLines = statusLines,
+                        onTextLayout = { if (it.lineCount > statusLines) statusLines = it.lineCount },
+                        modifier = (if (roomy) Modifier.weight(1f) else Modifier.fillMaxWidth()).testTag("overview-status"),
+                    )
                 }
-                Text(
-                    statusText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = thermalColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+
+                val batteryPower = power?.battery
+                val rails = power?.rails
+                if (batteryPower != null || rails?.hasAnyRail == true) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                }
+                if (batteryPower != null) {
+                    BatteryPowerLine(batteryPower)
+                }
+                if (rails != null && rails.hasAnyRail) {
+                    SocPowerRailsLine(rails)
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun BatteryPowerTone.toColor() = when (this) {
+    BatteryPowerTone.ACCENT -> LocalExynosColors.current.accent
+    BatteryPowerTone.SUCCESS -> LocalExynosColors.current.success
+    BatteryPowerTone.WARNING -> LocalExynosColors.current.warning
+    BatteryPowerTone.DANGER -> LocalExynosColors.current.danger
+    BatteryPowerTone.NORMAL -> MaterialTheme.colorScheme.onSurface
+}
+
+@Composable
+private fun BatteryPowerLine(battery: BatteryPowerSample) {
+    val colors = LocalExynosColors.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val pwrText = battery.formattedPower()
+    val speed = battery.speed
+    val status = battery.status
+    val netDrainingWhileCharging = status == "Charging" && battery.powerW != null && battery.powerW!! <= -0.3
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth().testTag("overview-battery-power"),
+    ) {
+        battery.level?.let { lvl ->
+            Text(
+                "$lvl%",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = battery.levelTone().toColor(),
+            )
+        }
+        if (speed != null || pwrText != null) {
+            Text(
+                buildAnnotatedString {
+                    when {
+                        netDrainingWhileCharging -> {
+                            if (speed != null) {
+                                withStyle(SpanStyle(color = battery.speedTone().toColor(), fontWeight = FontWeight.Medium)) {
+                                    append(speed)
+                                }
+                                append(" ")
+                            }
+                            if (pwrText != null) {
+                                withStyle(SpanStyle(color = colors.danger, fontWeight = FontWeight.SemiBold)) {
+                                    append(pwrText)
+                                }
+                            }
+                        }
+                        status == "Discharging" -> {
+                            withStyle(SpanStyle(color = muted)) { append(speed ?: "Disch") }
+                            if (pwrText != null) {
+                                append(" ")
+                                withStyle(SpanStyle(color = battery.powerTone().toColor(), fontWeight = FontWeight.SemiBold)) {
+                                    append(pwrText)
+                                }
+                            }
+                        }
+                        else -> {
+                            val combo = listOfNotNull(speed, pwrText).joinToString(" ")
+                            withStyle(SpanStyle(color = battery.powerTone().toColor(), fontWeight = FontWeight.SemiBold)) {
+                                append(combo)
+                            }
+                        }
+                    }
+                },
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.testTag("overview-battery-watts"),
+            )
+        }
+        battery.formattedVoltage()?.let { v ->
+            Text(v, style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        battery.formattedCurrent()?.let { ma ->
+            Text(ma, style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        battery.siopLevel?.takeIf { it < 100 }?.let { siop ->
+            Text(
+                stringResource(R.string.overview_power_siop, siop),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.warning,
+            )
+        }
+        battery.formattedEta()?.let { eta ->
+            Text(eta, style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+    }
+}
+
+@Composable
+private fun SocPowerRailsLine(rails: SocPowerRails) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val items = buildList {
+        rails.socUw?.let { add(stringResource(R.string.overview_rail_soc, formatCompactWatts(it))) }
+        rails.cpuTotalUw?.let { add(stringResource(R.string.overview_rail_cpu, formatCompactWatts(it))) }
+        rails.gpuUw?.let { add(stringResource(R.string.overview_rail_gpu, formatCompactWatts(it))) }
+        rails.memTotalUw?.let { add(stringResource(R.string.overview_rail_mem, formatCompactWatts(it))) }
+    }
+    if (items.isEmpty()) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth().testTag("overview-soc-rails"),
+    ) {
+        items.forEach { entry ->
+            Text(
+                entry,
+                style = MaterialTheme.typography.labelSmall,
+                color = muted,
+            )
         }
     }
 }
@@ -1031,7 +1194,7 @@ private fun CpuPolicyCard(
     val anchoredGov = targetMem?.governor ?: cluster.governor
     val observedCur = ui.sample?.clusterCurrentKhz?.get(cluster.id) ?: cluster.currentKhz
     val limiter = ui.sample?.clusterLimiters?.get(cluster.id) ?: cluster.activeLimiter
-    val targetText = if (anchoredMax > 0L) perfMhz(anchoredMax) else ""
+    val targetText = if (anchoredMax > 0L && !cluster.stockMax) perfMhz(anchoredMax) else ""
     val feedback = ui.feedback[cluster.id] ?: ui.feedback["boot-${cluster.id}"]
     val guarded = PerfGovernorGuard.isCflmWaltGuarded(cluster)
     val safeGovs = remember(cluster, anchoredGov) {
@@ -1058,6 +1221,7 @@ private fun CpuPolicyCard(
                 pendingSync = pendingSync,
                 stepChoices = true,
                 pickerTitle = stringResource(R.string.cluster_max_picker_title, cluster.displayTitle),
+                onStock = { onApplyPolicy(anchoredGov, STOCK_CLOCK) },
                 onValue = {},
                 onSettle = { settled -> onApplyPolicy(anchoredGov, settled) },
                 headerPrefix = {
@@ -1075,42 +1239,44 @@ private fun CpuPolicyCard(
                                 maxLines = 1,
                             )
                         }
-                        Text(
-                            stringResource(R.string.cluster_current_mhz, perfMhz(observedCur)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 },
-            )
-
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    InlineGovernorChip(
-                        value = anchoredGov,
-                        choices = safeGovs,
-                        enabled = ui.isRootReady,
-                        tag = "gov-${cluster.id}",
-                        onSelect = { nextGov -> onApplyPolicy(nextGov, "") },
-                    )
-                    ClusterLimiterBadge(
-                        limiter = limiter,
-                        liveMax = liveMax,
-                        anchoredMax = anchoredMax,
-                        pendingSync = pendingSync,
+                supporting = {
+                    val clusterPower = ui.sample?.power?.clusterPower?.get(cluster.id)?.formatted()
+                    LiveClockLine(
+                        current = perfMhz(observedCur),
+                        power = clusterPower,
+                        hold = when {
+                            limiter != null -> ClockHold(
+                                perfMhz(cluster.frequenciesKhz.stepUnder(limiter.limitKhz ?: liveMax)),
+                                limiter.agent,
+                                throttled = limiter.severity == ThrottleSeverity.THROTTLED,
+                            )
+                            !pendingSync && liveMax > 0L && anchoredMax > 0L && liveMax != anchoredMax ->
+                                ClockHold(perfMhz(liveMax), null, throttled = liveMax < anchoredMax)
+                            else -> null
+                        },
                         tag = "live-cap-${cluster.id}",
                     )
-                }
+                },
+            )
+            cluster.idleMaxKhz?.let { saved ->
+                IdleClockRow(perfMhz(saved), "idle-${cluster.id}", ui.isRootReady) { onApplyPolicy(anchoredGov, perfMhz(saved)) }
+            }
+
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                InlineGovernorChip(
+                    value = anchoredGov,
+                    stock = cluster.stockGovernor,
+                    choices = safeGovs,
+                    enabled = ui.isRootReady,
+                    tag = "gov-${cluster.id}",
+                    onSelect = { nextGov -> onApplyPolicy(nextGov, "") },
+                )
                 if (ui.module.active) {
                     CompactBootPill(
                         enabled = true,
@@ -1137,46 +1303,46 @@ private fun CpuPolicyCard(
     }
 }
 
+private data class ClockHold(val mhz: String, val agent: String?, val throttled: Boolean)
+
+/** The live clock, optional rail wattage, and what limits it. Has a line of its own, so any screen and font size can wrap it. */
 @Composable
-private fun ClusterLimiterBadge(
-    limiter: ThrottleLimiter?,
-    liveMax: Long,
-    anchoredMax: Long,
-    pendingSync: Boolean,
-    tag: String,
-) {
-    when {
-        limiter != null && limiter.severity == ThrottleSeverity.THROTTLED -> {
-            val capKhz = limiter.limitKhz ?: liveMax
-            LiveCapPill(
-                text = stringResource(R.string.cap_throttled_agent, perfMhz(capKhz), limiter.agent),
-                severity = ThrottleSeverity.THROTTLED,
-                tag = tag,
-            )
-        }
-        limiter != null && limiter.severity == ThrottleSeverity.INFO_HOLD -> {
-            val capKhz = limiter.limitKhz ?: liveMax
-            LiveCapPill(
-                text = stringResource(R.string.cap_info_hold_agent, perfMhz(capKhz), limiter.agent),
-                severity = ThrottleSeverity.INFO_HOLD,
-                tag = tag,
-            )
-        }
-        !pendingSync && liveMax > 0L && anchoredMax > 0L && liveMax < anchoredMax -> {
-            LiveCapPill(
-                text = stringResource(R.string.cap_capped_mhz, perfMhz(liveMax)),
-                severity = ThrottleSeverity.THROTTLED,
-                tag = tag,
-            )
-        }
-        !pendingSync && liveMax > 0L && anchoredMax > 0L && liveMax > anchoredMax -> {
-            LiveCapPill(
-                text = stringResource(R.string.cap_live_mhz, perfMhz(liveMax)),
-                severity = ThrottleSeverity.INFO_HOLD,
-                tag = tag,
-            )
-        }
+private fun LiveClockLine(current: String, power: String? = null, hold: ClockHold?, tag: String) {
+    val colors = LocalExynosColors.current
+    // Limits come and go twice a second. Keep the tallest height so the page does not jump.
+    var lines by remember { mutableIntStateOf(1) }
+    val now = stringResource(R.string.live_clock_now, current)
+    val limit = when {
+        hold == null -> ""
+        hold.agent == null -> stringResource(
+            if (hold.throttled) R.string.live_clock_throttled else R.string.live_clock_limited, hold.mhz,
+        )
+        else -> stringResource(
+            if (hold.throttled) R.string.live_clock_throttled_by else R.string.live_clock_limited_by, hold.mhz, hold.agent,
+        )
     }
+    Text(
+        buildAnnotatedString {
+            append(now)
+            if (!power.isNullOrEmpty()) {
+                append(" · ")
+                withStyle(SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium)) {
+                    append(power)
+                }
+            }
+            if (limit.isNotEmpty()) {
+                append(" · ")
+                withStyle(SpanStyle(color = if (hold?.throttled == true) colors.warning else MaterialTheme.colorScheme.onSurfaceVariant)) {
+                    append(limit)
+                }
+            }
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        minLines = lines,
+        onTextLayout = { if (it.lineCount > lines) lines = it.lineCount },
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    )
 }
 
 @Composable
@@ -1198,8 +1364,8 @@ private fun GpuPolicyCard(
     val anchoredGov = targetMem?.governor ?: gpu.governor
     val obsCur = ui.sample?.gpuCurrent ?: gpu.current
     val limiter = ui.sample?.gpuLimiter ?: gpu.activeLimiter
-    val minText = if (anchoredMin > 0L) perfMhz(anchoredMin, gpu.hzMultiplier) else ""
-    val maxText = if (anchoredMax > 0L) perfMhz(anchoredMax, gpu.hzMultiplier) else ""
+    val minText = if (anchoredMin > 0L && !gpu.stockMin) perfMhz(anchoredMin, gpu.hzMultiplier) else ""
+    val maxText = if (anchoredMax > 0L && !gpu.stockMax) perfMhz(anchoredMax, gpu.hzMultiplier) else ""
     val feedback = ui.feedback["gpu"] ?: ui.feedback["boot-gpu"]
     val frequencies = remember(gpu.frequencies, gpu.hzMultiplier) {
         gpu.frequencies.map { perfMhz(it, gpu.hzMultiplier) }
@@ -1214,11 +1380,7 @@ private fun GpuPolicyCard(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp).animateContentSize(spring(stiffness = Spring.StiffnessMedium)),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            Column {
                 Text(
                     if (gpu.isExynosSgpu) {
                         stringResource(R.string.gpu_title_xclipse)
@@ -1227,13 +1389,28 @@ private fun GpuPolicyCard(
                     },
                     style = MaterialTheme.typography.titleSmall,
                 )
-                val liveGpu = if (obsCur > 0L) {
-                    stringResource(R.string.freq_mhz_value, perfMhz(obsCur, gpu.hzMultiplier))
-                } else "—"
-                Text(
-                    stringResource(R.string.gpu_live_clock, liveGpu),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val rangeMoved = (liveMin > 0L && anchoredMin > 0L && liveMin != anchoredMin) ||
+                    (effectiveCap > 0L && anchoredMax > 0L && effectiveCap != anchoredMax)
+                LiveClockLine(
+                    current = if (obsCur > 0L) perfMhz(obsCur, gpu.hzMultiplier) else "0",
+                    power = ui.sample?.power?.gpuPower?.formatted(),
+                    hold = when {
+                        limiter != null -> ClockHold(
+                            perfMhz(gpu.frequencies.stepUnder(limiter.limitKhz ?: effectiveCap), gpu.hzMultiplier),
+                            limiter.agent,
+                            throttled = limiter.severity == ThrottleSeverity.THROTTLED,
+                        )
+                        !pendingSync && rangeMoved -> ClockHold(
+                            stringResource(
+                                R.string.live_clock_range,
+                                perfMhz(liveMin, gpu.hzMultiplier), perfMhz(effectiveCap, gpu.hzMultiplier),
+                            ),
+                            null,
+                            throttled = effectiveCap in 1 until anchoredMax,
+                        )
+                        else -> null
+                    },
+                    tag = "live-cap-gpu",
                 )
             }
 
@@ -1255,6 +1432,7 @@ private fun GpuPolicyCard(
                 hzMultiplier = gpu.hzMultiplier,
                 stepChoices = true,
                 pickerTitle = stringResource(R.string.gpu_min_picker_title),
+                onStock = { onApplyGpu(anchoredGov, STOCK_CLOCK, "") },
                 onValue = {},
                 onSettle = { settled -> onApplyGpu(anchoredGov, settled, "") },
             )
@@ -1272,71 +1450,31 @@ private fun GpuPolicyCard(
                 hzMultiplier = gpu.hzMultiplier,
                 stepChoices = true,
                 pickerTitle = stringResource(R.string.gpu_max_picker_title),
+                onStock = { onApplyGpu(anchoredGov, "", STOCK_CLOCK) },
                 onValue = {},
                 onSettle = { settled -> onApplyGpu(anchoredGov, "", settled) },
             )
-
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    InlineGovernorChip(
-                        value = anchoredGov,
-                        choices = gpu.governors,
-                        enabled = ui.isRootReady,
-                        tag = "gov-gpu",
-                        onSelect = { nextGov -> onApplyGpu(nextGov, "", "") },
-                    )
-                    when {
-                        limiter != null && limiter.severity == ThrottleSeverity.THROTTLED -> {
-                            val capRaw = limiter.limitKhz ?: effectiveCap
-                            LiveCapPill(
-                                text = stringResource(
-                                    R.string.cap_throttled_agent,
-                                    perfMhz(capRaw, gpu.hzMultiplier),
-                                    limiter.agent,
-                                ),
-                                severity = ThrottleSeverity.THROTTLED,
-                                tag = "live-cap-gpu",
-                            )
-                        }
-                        limiter != null && limiter.severity == ThrottleSeverity.INFO_HOLD -> {
-                            val capRaw = limiter.limitKhz ?: effectiveCap
-                            LiveCapPill(
-                                text = stringResource(
-                                    R.string.cap_info_hold_agent,
-                                    perfMhz(capRaw, gpu.hzMultiplier),
-                                    limiter.agent,
-                                ),
-                                severity = ThrottleSeverity.INFO_HOLD,
-                                tag = "live-cap-gpu",
-                            )
-                        }
-                        !pendingSync && (
-                            (liveMin > 0L && anchoredMin > 0L && liveMin != anchoredMin) ||
-                                (effectiveCap > 0L && anchoredMax > 0L && effectiveCap != anchoredMax)
-                            ) -> {
-                            val isCapped = effectiveCap > 0L && anchoredMax > 0L && effectiveCap < anchoredMax
-                            val minStr = perfMhz(liveMin, gpu.hzMultiplier)
-                            val maxStr = perfMhz(effectiveCap, gpu.hzMultiplier)
-                            LiveCapPill(
-                                text = if (isCapped) {
-                                    stringResource(R.string.cap_capped_range, minStr, maxStr)
-                                } else {
-                                    stringResource(R.string.cap_live_range, minStr, maxStr)
-                                },
-                                severity = if (isCapped) ThrottleSeverity.THROTTLED else ThrottleSeverity.INFO_HOLD,
-                                tag = "live-cap-gpu",
-                            )
-                        }
-                    }
+            if (gpu.idleMin != null || gpu.idleMax != null) {
+                val low = gpu.idleMin?.let { perfMhz(it, gpu.hzMultiplier) }
+                val high = gpu.idleMax?.let { perfMhz(it, gpu.hzMultiplier) }
+                IdleClockRow(listOfNotNull(low, high).joinToString("–"), "idle-gpu", ui.isRootReady) {
+                    onApplyGpu(anchoredGov, low.orEmpty(), high.orEmpty())
                 }
+            }
+
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                InlineGovernorChip(
+                    value = anchoredGov,
+                    stock = gpu.stockGovernor,
+                    choices = gpu.governors,
+                    enabled = ui.isRootReady,
+                    tag = "gov-gpu",
+                    onSelect = { nextGov -> onApplyGpu(nextGov, "", "") },
+                )
                 if (ui.module.active) {
                     CompactBootPill(
                         enabled = true,
@@ -1353,8 +1491,26 @@ private fun GpuPolicyCard(
 }
 
 @Composable
+private fun IdleClockRow(clock: String, tag: String, enabled: Boolean, onUse: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.clock_saved_idle, clock),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onUse, enabled = enabled) { Text(stringResource(R.string.action_use)) }
+    }
+}
+
+@Composable
 private fun InlineGovernorChip(
     value: String,
+    stock: String?,
     choices: List<String>,
     enabled: Boolean,
     tag: String,
@@ -1376,18 +1532,20 @@ private fun InlineGovernorChip(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    stringResource(R.string.gov_chip_label, value),
+                    stringResource(if (value == stock) R.string.gov_chip_stock else R.string.gov_chip_label, value),
                     style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(Icons.Outlined.ArrowDropDown, contentDescription = stringResource(R.string.cd_change_governor), modifier = Modifier.size(16.dp))
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            choices.forEach { gov ->
+            choices.sortedByDescending { it == stock }.forEach { gov ->
                 DropdownMenuItem(
                     text = { Text(gov) },
+                    trailingIcon = if (gov == stock) {
+                        { Text(stringResource(R.string.clock_stock), style = MaterialTheme.typography.labelMedium) }
+                    } else null,
                     onClick = {
                         expanded = false
                         onSelect(gov)
@@ -1395,37 +1553,6 @@ private fun InlineGovernorChip(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LiveCapPill(
-    text: String,
-    severity: ThrottleSeverity,
-    tag: String,
-) {
-    val colors = LocalExynosColors.current
-    val bg = when (severity) {
-        ThrottleSeverity.THROTTLED -> colors.warningContainer
-        ThrottleSeverity.INFO_HOLD, ThrottleSeverity.NONE -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val fg = when (severity) {
-        ThrottleSeverity.THROTTLED -> colors.warning
-        ThrottleSeverity.INFO_HOLD, ThrottleSeverity.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = bg,
-        contentColor = fg,
-        modifier = Modifier.heightIn(min = 26.dp).testTag(tag),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-        )
     }
 }
 
@@ -2794,6 +2921,37 @@ private fun LowLevelThermalBypassSection(
 }
 
 @Composable
+private fun PowerDiagnosticsBlock(power: PowerTelemetrySnapshot) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            stringResource(R.string.diagnostics_power_probe, power.mode, power.elapsedUs / 1000.0),
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+        )
+        val rails = power.rails
+        if (rails != null && rails.hasAnyRail) {
+            val res = LocalContext.current.resources
+            val items = buildList {
+                rails.littleUw?.let { add(res.getString(R.string.diagnostics_pmic_little, formatCompactWatts(it))) }
+                rails.midPrimeUw?.let { add(res.getString(R.string.diagnostics_pmic_mid_prime, formatCompactWatts(it))) }
+                rails.gpuUw?.let { add(res.getString(R.string.diagnostics_pmic_gpu, formatCompactWatts(it))) }
+                rails.memUw?.let { add(res.getString(R.string.diagnostics_pmic_mem, formatCompactWatts(it))) }
+                rails.mifSramUw?.let { add(res.getString(R.string.diagnostics_pmic_mif, formatCompactWatts(it))) }
+                rails.socUw?.let { add(res.getString(R.string.diagnostics_pmic_soc, formatCompactWatts(it))) }
+            }
+            if (items.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.diagnostics_pmic_rails, items.joinToString(" · ")),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChargingTelemetryStrip(chg: BatteryChargingTelemetry) {
     val colors = LocalExynosColors.current
     Surface(
@@ -3321,6 +3479,9 @@ private fun DiagnosticsSection(ui: ExynosPerfUiState) {
                         stringResource(R.string.sdhms_feature_limits, limits.joinToString(", ").ifEmpty { stringResource(R.string.sdhms_no_feature_limits) }),
                         style = MaterialTheme.typography.bodySmall,
                     )
+                }
+                ui.sample?.power?.let { pwr ->
+                    PowerDiagnosticsBlock(pwr)
                 }
                 ui.sample?.chargingTelemetry?.let { chg ->
                     ChargingTelemetryStrip(chg = chg)

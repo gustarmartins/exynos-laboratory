@@ -51,19 +51,31 @@ internal data class BackendSnapshot(
     val sdhmsProcess: SdhmsProcessIdentity? = null,
     val thermal: HardwareThermalSnapshot? = null,
     val error: String? = null,
+    /** The controller did not answer, so nothing is known about saved clocks. */
+    val clocksUnknown: Boolean = false,
 )
 
 private data class CpuTickSnapshot(val total: Long, val idle: Long)
 
-class PerfBackend(private val runner: RootCommandRunner, private val displays: DisplayManager? = null) {
+class PerfBackend(
+    private val runner: RootCommandRunner,
+    private val displays: DisplayManager? = null,
+    private val directClocks: DirectClocks? = null,
+) {
     companion object {
         const val MODULE_DIR = "/data/adb/modules/exynos2200_perf"
         const val MODULE_UPDATE_DIR = "/data/adb/modules_update/exynos2200_perf"
         const val MODULE_CTL = "$MODULE_DIR/system/bin/exynos2200-perfctl"
+        /** The installed module has no priority-restore command. */
+        private const val RESTORE_UNSUPPORTED = 3
+        /** First module that can remove a KGSL maximum on its own. */
+        private const val KGSL_RELEASE_MODULE = 122
         const val MODULE_STATE_FILE = "/data/adb/exynos2200_perf/managed.v1"
     }
 
     private var prevCpuTicks: Map<String, CpuTickSnapshot> = emptyMap()
+    @Volatile private var bootGovernors: BootGovernors? = null
+    @Volatile private var emsEnergyModel: EmsEnergyModel? = null
     @Volatile private var cachedCapsBootId: String? = null
     @Volatile private var cachedCapsJson: String? = null
 
@@ -175,6 +187,7 @@ class PerfBackend(private val runner: RootCommandRunner, private val displays: D
         moduleActive: Boolean,
         clusterTargets: Map<String, ClusterTargetMemory> = emptyMap(),
         gpuTarget: GpuTargetMemory? = null,
+        bootId: String = "",
     ): ClockSyncSnapshot? {
         val managedRead = if (moduleActive) {
             """
@@ -198,50 +211,77 @@ class PerfBackend(private val runner: RootCommandRunner, private val displays: D
         val signals = ThrottleAttribution.parseSignals(sysfsRaw).forGpu(liveGpu)
         val kv = sections["MANAGED_V1"]?.let(::parseKv).orEmpty()
         val rev = kv["REVISION"]?.toLongOrNull()
-        val clusters = liveClusters.map { cluster ->
-            val savedGov = kv["CPU_${cluster.id}_GOVERNOR"]?.takeIf { it.isNotBlank() }
-            val savedMax = kv["CPU_${cluster.id}_MAX"]?.toLongOrNull()
-            val reqMax = cluster.savedMaxOrRequested(savedMax)
-            val targetMax = clusterTargets[cluster.id]?.maxKhz ?: reqMax
-            val limiter = ThrottleAttribution.classifyClusterLimiter(
-                policyId = cluster.id,
-                hwMaxKhz = cluster.maxKhz,
-                userTargetMaxKhz = targetMax,
-                effectiveMaxKhz = cluster.effectiveMaxKhz,
-                signals = signals,
-            )
-            cluster.copy(
-                requestedMaxKhz = reqMax,
-                saved = if (moduleActive) savedGov != null else cluster.saved,
-                bootEnabled = if (moduleActive) kv["BOOT_${cluster.id}"] == "1" else cluster.bootEnabled,
-                activeLimiter = limiter,
-            )
-        }
-        val gpu = liveGpu?.let { g ->
-            val reqMin = kv["GPU_MIN"]?.toLongOrNull() ?: g.requestedMin
-            val reqMax = kv["GPU_MAX"]?.toLongOrNull() ?: g.requestedMax
-            val (effMax, limiter) = ThrottleAttribution.classifyGpuLimiter(
-                gpu = g,
-                userTargetMax = gpuTarget?.max ?: reqMax,
-                liveMax = g.max,
-                signals = signals,
-            )
-            g.copy(
-                requestedMin = reqMin,
-                requestedMax = reqMax,
-                saved = if (moduleActive) !kv["GPU_GOVERNOR"].isNullOrBlank() else g.saved,
-                bootEnabled = if (moduleActive) kv["BOOT_GPU"] == "1" else g.bootEnabled,
-                effectiveMax = effMax,
-                siopMax = signals.gpuSiopMax,
-                pmQosMax = signals.gpuPmQosMax,
-                activeLimiter = limiter,
-            )
-        }
+        val clusters = liveClusters.map { it.withManaged(kv, bootId).withLimiter(signals, clusterTargets[it.id]?.maxKhz) }
+        val gpu = liveGpu?.withManaged(kv, bootId)?.withLimiter(signals, gpuTarget?.max)
         return ClockSyncSnapshot(
             revision = rev,
             clusters = clusters,
             gpu = gpu,
             tmuActiveCdevs = ThrottleAttribution.activeCpuGpuTmuCdevs(signals),
+        )
+    }
+
+    /** Boot-time governors of this kernel; the vendor script's choice wins. */
+    private data class BootGovernors(val vendor: String?, val kernel: String?)
+
+    /** Clocks saved before a full restart are not in force, unless they were applied again. */
+    private fun Map<String, String>.appliedOn(bootId: String, target: String): Boolean {
+        val applied = this["BASE_${target}_BOOT"]
+        return applied.isNullOrBlank() || bootId.isBlank() || applied == bootId
+    }
+
+    private fun PerfCluster.withManaged(kv: Map<String, String>, bootId: String): PerfCluster {
+        val governor = kv["CPU_${id}_GOVERNOR"]?.takeIf { it.isNotBlank() }
+        return withBoot(
+            SavedPolicy(
+                governor = governor,
+                maxKhz = kv["CPU_${id}_MAX"]?.toLongOrNull(),
+                inForce = governor != null && kv.appliedOn(bootId, id),
+                firstGovernor = kv["BASE_${id}_GOVERNOR"].takeIf { bootId.isNotBlank() && kv["BASE_${id}_BOOT"] == bootId },
+                atBoot = kv["BOOT_$id"] == "1",
+            ),
+            bootId,
+        )
+    }
+
+    private fun PerfCluster.withBoot(saved: SavedPolicy, bootId: String): PerfCluster = withSaved(
+        saved, directClocks?.limits(bootId)?.get(id), bootGovernors?.vendor, bootGovernors?.kernel,
+    )
+
+    private fun PerfGpuControl.withManaged(kv: Map<String, String>, bootId: String): PerfGpuControl {
+        val governor = kv["GPU_GOVERNOR"]?.takeIf { it.isNotBlank() }
+        return withSaved(
+            governor = governor,
+            min = kv["GPU_MIN"]?.toLongOrNull(),
+            max = kv["GPU_MAX"]?.toLongOrNull(),
+            inForce = governor != null && kv.appliedOn(bootId, "GPU"),
+            atBoot = kv["BOOT_GPU"] == "1",
+            direct = directClocks?.limits(bootId).orEmpty(),
+        )
+    }
+
+    private fun PerfCluster.withLimiter(signals: ThrottleSignals, targetKhz: Long? = null): PerfCluster = copy(
+        activeLimiter = ThrottleAttribution.classifyClusterLimiter(
+            policyId = id,
+            hwMaxKhz = maxKhz,
+            userTargetMaxKhz = targetKhz ?: requestedMaxKhz,
+            effectiveMaxKhz = effectiveMaxKhz,
+            signals = signals,
+        ),
+    )
+
+    private fun PerfGpuControl.withLimiter(signals: ThrottleSignals, target: Long? = null): PerfGpuControl {
+        val (effective, limiter) = ThrottleAttribution.classifyGpuLimiter(
+            gpu = this,
+            userTargetMax = target ?: requestedMax,
+            liveMax = max,
+            signals = signals,
+        )
+        return copy(
+            effectiveMax = effective,
+            siopMax = signals.gpuSiopMax,
+            pmQosMax = signals.gpuPmQosMax,
+            activeLimiter = limiter,
         )
     }
 
@@ -331,16 +371,28 @@ class PerfBackend(private val runner: RootCommandRunner, private val displays: D
      * Restarts priority lanes that module 113 marked at boot, for boots where the module step ran
      * before Samsung's service or root was ready. Never includes thermal bypass.
      */
-    internal suspend fun restorePriorityAfterReboot(device: String = Build.DEVICE): Boolean {
-        if (device != "r11s") return false
-        return runner.run(ShellLane.BACKGROUND, """
+    internal suspend fun restorePriorityAfterReboot(device: String = Build.DEVICE): ActionResult {
+        if (device != "r11s") return ActionResult.error(appString(R.string.priority_recovery_failed))
+        return restoreEarlierBootLanes(ShellLane.BACKGROUND)
+    }
+
+    private suspend fun restoreEarlierBootLanes(lane: ShellLane): ActionResult {
+        val result = runner.run(lane, """
             if [ -x ${shellQuote(MODULE_CTL)} ] &&
                [ ! -e ${shellQuote("$MODULE_DIR/disable")} ] &&
                [ ! -e ${shellQuote("$MODULE_DIR/remove")} ] &&
                grep -q 'priority-restore)' ${shellQuote("$MODULE_DIR/system/bin/exynos2200-managed.sh")}; then
                 ${shellQuote(MODULE_CTL)} managed priority-restore </dev/null
+            else
+                (exit $RESTORE_UNSUPPORTED)
             fi
-        """.trimIndent()).isSuccess
+        """.trimIndent())
+        return when {
+            result.isSuccess -> ActionResult.success(appString(R.string.priority_restored), showNotice = true)
+            result.exitCode == RESTORE_UNSUPPORTED -> ActionResult.error(appString(R.string.priority_restore_needs_update))
+            result.exitCode == 75 -> ActionResult.error(appString(R.string.priority_restore_waiting))
+            else -> ActionResult.error(appString(R.string.priority_recovery_failed))
+        }
     }
 
     /** [worker] is the session both checks refer to. */
@@ -398,7 +450,7 @@ OWNER=%s
     }
 
     private fun moduleProbeScript(): String = """
-        inst=0; en=0; pend=0; ver=''
+        inst=0; en=0; pend=0; ver=''; code=''
         if [ -x ${shellQuote(MODULE_CTL)} ]; then
             inst=1
             if [ ! -e ${shellQuote("$MODULE_DIR/disable")} ] && [ ! -e ${shellQuote("$MODULE_DIR/remove")} ]; then
@@ -406,6 +458,7 @@ OWNER=%s
             fi
             if [ -r ${shellQuote("$MODULE_DIR/module.prop")} ]; then
                 ver=${'$'}(awk -F= '${'$'}1=="version"{print ${'$'}2; exit}' ${shellQuote("$MODULE_DIR/module.prop")} 2>/dev/null)
+                code=${'$'}(awk -F= '${'$'}1=="versionCode"{print ${'$'}2; exit}' ${shellQuote("$MODULE_DIR/module.prop")} 2>/dev/null)
             fi
         fi
         if [ -d ${shellQuote(MODULE_UPDATE_DIR)} ]; then
@@ -426,7 +479,7 @@ OWNER=%s
                 ver=${'$'}(awk -F= '${'$'}1=="version"{print ${'$'}2; exit}' ${shellQuote("$MODULE_UPDATE_DIR/module.prop")} 2>/dev/null)
             fi
         fi
-        printf 'INST=%s\nEN=%s\nPEND=%s\nVER=%s\n' "${'$'}inst" "${'$'}en" "${'$'}pend" "${'$'}ver"
+        printf 'INST=%s\nEN=%s\nPEND=%s\nVER=%s\nCODE=%s\n' "${'$'}inst" "${'$'}en" "${'$'}pend" "${'$'}ver" "${'$'}code"
     """.trimIndent()
 
     private fun sysfsHardwareScript(): String = """
@@ -526,6 +579,7 @@ OWNER=%s
             enabled = kv["EN"] == "1",
             pendingReboot = kv["PEND"] == "1",
             version = kv["VER"]?.takeIf { it.isNotBlank() },
+            versionCode = kv["CODE"]?.trim()?.toIntOrNull(),
             ctlPath = MODULE_CTL,
         )
     }
@@ -546,6 +600,12 @@ OWNER=%s
             "printf 'DISP='; $ctl managed display-state 2>/dev/null | tr '\\n' ' '; printf '\\n'"
         } else ""
         val thermalCmd = if (includeThermal) "( ${HardwareThermalProbe.command(includeHal = false)} ) 2>/dev/null || true" else ""
+        val governorCmd = if (bootGovernors != null) "" else """
+            printf 'VENDOR_GOV=%s\n' "${'$'}(cat /vendor/etc/init/init.s5e*.rc /vendor/etc/init/init.exynos*.rc /vendor/etc/init/hw/init.s5e*.rc /vendor/etc/init/hw/init.exynos*.rc 2>/dev/null |
+                awk '${'$'}1=="write" && ${'$'}2 ~ /\/cpufreq\/policy0\/scaling_governor${'$'}/ {g=${'$'}3} END {print g}')"
+            printf 'KERNEL_GOV=%s\n' "${'$'}(cat /sys/module/cpufreq/parameters/default_governor 2>/dev/null)"
+        """.trimIndent()
+        val emsCmd = if (emsEnergyModel != null) "" else ClusterPowerAttribution.shellSnippet()
         val cmd = """
             printf '%s\n' '===MOD==='
             ${moduleProbeScript()}
@@ -577,6 +637,8 @@ OWNER=%s
             if [ "${'$'}inst" != 1 ] || [ "${'$'}en" != 1 ]; then
                 printf 'ACT_MODE=%s\n' "${'$'}(timeout 2 cmd display get-active-mode 0 2>/dev/null | tr '\n' ' ')"
             fi
+            $governorCmd
+            $emsCmd
             printf '%s\n' '===SYSFS==='
             ${sysfsHardwareScript()}
             if [ -r /proc/device-tree/exynos-ufcc/ufc/max-limit/table ]; then
@@ -659,31 +721,14 @@ OWNER=%s
         val ufcMaxTable = PriorityInteractionAnalyzer.parseUfcMaxTable(sections["UFC_TABLE"].orEmpty())
         val (rawClusters, rawGpu) = parseSysfsHardware(sysfsRaw)
         val throttleSignals = ThrottleAttribution.parseSignals(sysfsRaw).forGpu(rawGpu)
-        val liveClusters = rawClusters.map { c ->
-            c.copy(
-                activeLimiter = ThrottleAttribution.classifyClusterLimiter(
-                    policyId = c.id,
-                    hwMaxKhz = c.maxKhz,
-                    userTargetMaxKhz = c.requestedMaxKhz,
-                    effectiveMaxKhz = c.effectiveMaxKhz,
-                    signals = throttleSignals,
-                ),
-            )
+        if (rawClusters.isNotEmpty() && common.containsKey("VENDOR_GOV")) {
+            bootGovernors = BootGovernors(common["VENDOR_GOV"]?.trim(), common["KERNEL_GOV"]?.trim())
         }
-        val liveGpu = rawGpu?.let { g ->
-            val (effMax, limiter) = ThrottleAttribution.classifyGpuLimiter(
-                gpu = g,
-                userTargetMax = g.requestedMax,
-                liveMax = g.max,
-                signals = throttleSignals,
-            )
-            g.copy(
-                effectiveMax = effMax,
-                siopMax = throttleSignals.gpuSiopMax,
-                pmQosMax = throttleSignals.gpuPmQosMax,
-                activeLimiter = limiter,
-            )
+        if (emsEnergyModel == null && (sections.containsKey("EMS_ENERGY") || sections.containsKey("EMS_STATIC"))) {
+            emsEnergyModel = ClusterPowerAttribution.parseEmsTables(sections["EMS_ENERGY"], sections["EMS_STATIC"])
         }
+        val liveClusters = rawClusters.map { it.withLimiter(throttleSignals) }
+        val liveGpu = rawGpu?.withLimiter(throttleSignals)
 
         val initialTicks = parseCpuTicks(sections["STAT"].orEmpty())
         if (initialTicks.isNotEmpty() && prevCpuTicks.isEmpty()) {
@@ -707,7 +752,12 @@ OWNER=%s
                 prioRaw = sections["PRIO"].orEmpty(),
                 thermal = thermal,
             )
-            if (moduleSnapshot != null) return moduleSnapshot.copy(sdhmsProcess = sdhmsProcess)
+            // Classify again: a limit from Tweaks itself is not throttling.
+            if (moduleSnapshot != null) return moduleSnapshot.copy(
+                clusters = moduleSnapshot.clusters.map { it.withLimiter(throttleSignals) },
+                gpu = moduleSnapshot.gpu?.withLimiter(throttleSignals),
+                sdhmsProcess = sdhmsProcess,
+            )
             return buildDirectRootSnapshot(
                 module = module,
                 deviceLabel = model,
@@ -720,7 +770,7 @@ OWNER=%s
                 ufcMaxTable = ufcMaxTable,
                 thermal = thermal,
                 controllerBusy = true,
-            ).copy(sdhmsProcess = sdhmsProcess)
+            ).copy(sdhmsProcess = sdhmsProcess, clocksUnknown = true)
         }
 
         val readError = if (liveClusters.isEmpty()) {
@@ -735,8 +785,8 @@ OWNER=%s
             bootId = bootId,
             samsung = samsungState,
             fallbackDisplay = fallbackDisplay,
-            clusters = liveClusters,
-            gpu = liveGpu,
+            clusters = liveClusters.map { it.withBoot(SavedPolicy(), bootId).withLimiter(throttleSignals) },
+            gpu = liveGpu?.withManaged(emptyMap(), bootId)?.withLimiter(throttleSignals),
             ufcMaxTable = ufcMaxTable,
             thermal = thermal,
             readError = readError,
@@ -800,21 +850,8 @@ OWNER=%s
             rev = kv["REVISION"]?.toLongOrNull() ?: 0L
             observedBoot = bootId
             fallbackWorkerSession = kv["FREQUENCY_WORKER_SESSION"]?.takeIf { it.isNotBlank() }
-            clusters = liveClusters.map { cluster ->
-                val savedGov = kv["CPU_${cluster.id}_GOVERNOR"]?.takeIf { it.isNotBlank() }
-                val savedMax = kv["CPU_${cluster.id}_MAX"]?.toLongOrNull()
-                cluster.copy(
-                    requestedMaxKhz = cluster.savedMaxOrRequested(savedMax),
-                    saved = savedGov != null,
-                    bootEnabled = kv["BOOT_${cluster.id}"] == "1",
-                )
-            }
-            gpu = liveGpu?.copy(
-                requestedMin = kv["GPU_MIN"]?.toLongOrNull(),
-                requestedMax = kv["GPU_MAX"]?.toLongOrNull(),
-                saved = !kv["GPU_GOVERNOR"].isNullOrBlank(),
-                bootEnabled = kv["BOOT_GPU"] == "1",
-            )
+            clusters = liveClusters.map { it.withManaged(kv, bootId) }
+            gpu = liveGpu?.withManaged(kv, bootId)
         } else {
             val observeLines = clockObserveRaw.lines()
             val rcLine = observeLines.firstOrNull { it.startsWith("CLOCK_OBSERVE_RC=") }
@@ -826,8 +863,8 @@ OWNER=%s
             observedBoot = rootJson.optString("boot", bootId).ifBlank { bootId }
             val hw = rootJson.optJSONObject("hardware") ?: return null
             val anyCflm = hw.optBoolean("cflm_walt_guard", false)
-            clusters = mergeModuleClusters(liveClusters, hw.optJSONArray("policies"), anyCflm)
-            gpu = mergeModuleGpu(liveGpu, hw)
+            clusters = mergeModuleClusters(liveClusters, hw.optJSONArray("policies"), anyCflm, observedBoot)
+            gpu = mergeModuleGpu(liveGpu, hw, observedBoot)
             fallbackWorkerSession = null
         }
 
@@ -889,6 +926,7 @@ OWNER=%s
                 saved = false,
                 bootEnabled = false,
                 cflmWaltGuarded = waltGuard,
+                releaseMaxKhz = if (rmax != null && cmax > 0L) cmax else NO_CPU_LIMIT_KHZ,
             )
         }.sortedBy { it.id.removePrefix("policy").toIntOrNull() ?: Int.MAX_VALUE }
 
@@ -1179,6 +1217,24 @@ OWNER=%s
         return sample to thermal
     }
 
+    internal fun attributePower(
+        raw: PowerTelemetrySnapshot?,
+        sample: PerfTelemetrySample?,
+        thermal: HardwareThermalSnapshot?,
+        clusters: List<PerfCluster>,
+    ): PowerTelemetrySnapshot? {
+        if (raw == null) return null
+        return ClusterPowerAttribution.attribute(
+            snapshot = raw,
+            clusters = clusters,
+            clusterCurrentKhz = sample?.clusterCurrentKhz.orEmpty(),
+            coreUsage = sample?.coreUsage.orEmpty(),
+            coreOnline = sample?.coreOnline.orEmpty(),
+            thermal = thermal,
+            ems = emsEnergyModel,
+        )
+    }
+
     suspend fun applyCpuPolicy(
         state: ExynosPerfUiState,
         cluster: PerfCluster,
@@ -1192,7 +1248,8 @@ OWNER=%s
         if (!PerfGovernorGuard.isGovernorAllowed(governor, cluster)) {
             return ActionResult.error(PerfGovernorGuard.blockedReason(governor))
         }
-        val maxArg = perfFrequencyArgument(maxMhz)
+        val release = maxMhz == STOCK_CLOCK
+        val maxArg = if (release) cluster.releaseMaxKhz.toString() else perfFrequencyArgument(maxMhz)
             ?: return ActionResult.error(appString(R.string.cpu_frequency_invalid, cluster.id))
 
         if (state.module.active) {
@@ -1234,7 +1291,8 @@ OWNER=%s
         if (maxArg != "keep" && (actualMax == null || actualMax <= 0)) {
             return ActionResult.error(appString(R.string.cpu_readback_missing, cluster.id))
         }
-        return if (maxArg != "keep" && actualMax != null && actualMax.toString() != maxArg) {
+        if (maxArg != "keep") directClocks?.record(state.bootId, mapOf(cluster.id to maxArg.toLong().takeUnless { release }))
+        return if (!release && maxArg != "keep" && actualMax != null && actualMax.toString() != maxArg) {
             ActionResult.success(
                 appString(R.string.cpu_effective_cap, cluster.displayTitle, perfMhz(maxArg.toLong()), perfMhz(actualMax)),
                 showNotice = true,
@@ -1255,17 +1313,23 @@ OWNER=%s
         if (governor !in gpu.governors) {
             return ActionResult.error(appString(R.string.gpu_governor_missing, governor))
         }
-        val minArg = perfFrequencyArgument(minMhz, gpu.hzMultiplier)
+        // devfreq reads 0 as "no limit" for either bound.
+        val releaseMin = minMhz == STOCK_CLOCK
+        val releaseMax = maxMhz == STOCK_CLOCK
+        val minArg = if (releaseMin) "0" else perfFrequencyArgument(minMhz, gpu.hzMultiplier)
             ?: return ActionResult.error(appString(R.string.gpu_min_invalid))
-        val maxArg = perfFrequencyArgument(maxMhz, gpu.hzMultiplier)
+        val maxArg = if (releaseMax) "0" else perfFrequencyArgument(maxMhz, gpu.hzMultiplier)
             ?: return ActionResult.error(appString(R.string.gpu_max_invalid))
-        val minVal = minArg.toLongOrNull()
-        val maxVal = maxArg.toLongOrNull()
+        val minVal = minArg.toLongOrNull().takeUnless { releaseMin }
+        val maxVal = maxArg.toLongOrNull().takeUnless { releaseMax }
         if (minVal != null && maxVal != null && minVal > maxVal) {
             return ActionResult.error(appString(R.string.gpu_range_invalid))
         }
 
         if (state.module.active) {
+            if (releaseMax && !gpu.isExynosSgpu && (state.module.versionCode ?: 0) < KGSL_RELEASE_MODULE) {
+                return ActionResult.error(appString(R.string.gpu_stock_needs_update))
+            }
             val priorMin = gpu.min.takeIf { it > 0L }?.toString() ?: "0"
             val priorMax = gpu.max.takeIf { it > 0L }?.toString() ?: "0"
             return runModuleRequest(
@@ -1281,16 +1345,21 @@ OWNER=%s
         val govFile = if (isKernelGpu) "$p/gpu_governor" else "$p/governor"
         val minFile = if (isKernelGpu) "$p/gpu_min_clock" else "$p/min_freq"
         val maxFile = if (isKernelGpu) "$p/gpu_max_clock" else "$p/max_freq"
-        val raiseFirst = maxVal != null && maxVal > gpu.max
+        // Samsung's own nodes take a clock, not 0.
+        val nodeMin = if (releaseMin) (gpu.frequencies.minOrNull() ?: 0L).toString() else minArg
+        val nodeMax = if (releaseMax) (gpu.frequencies.maxOrNull() ?: 0L).toString() else maxArg
+        val fileMin = if (isKernelGpu) nodeMin else minArg
+        val fileMax = if (isKernelGpu) nodeMax else maxArg
+        val raiseFirst = releaseMax || (maxVal != null && maxVal > gpu.max)
         val step1 = if (raiseFirst) {
-            "printf '%s' ${shellQuote(maxArg)} > $maxFile || exit 1"
+            "printf '%s' ${shellQuote(fileMax)} > $maxFile || exit 1"
         } else if (minArg != "keep") {
-            "printf '%s' ${shellQuote(minArg)} > $minFile || exit 1"
+            "printf '%s' ${shellQuote(fileMin)} > $minFile || exit 1"
         } else ""
         val step2 = if (raiseFirst) {
-            if (minArg != "keep") "printf '%s' ${shellQuote(minArg)} > $minFile || exit 1" else ""
+            if (minArg != "keep") "printf '%s' ${shellQuote(fileMin)} > $minFile || exit 1" else ""
         } else {
-            if (maxArg != "keep") "printf '%s' ${shellQuote(maxArg)} > $maxFile || exit 1" else ""
+            if (maxArg != "keep") "printf '%s' ${shellQuote(fileMax)} > $maxFile || exit 1" else ""
         }
         val kGpuSync = if (gpu.isExynosSgpu && !isKernelGpu) {
             val kStep1 = if (raiseFirst) {
@@ -1330,6 +1399,10 @@ OWNER=%s
         if (kv["GOV"] != governor || rMin == null || rMax == null) {
             return ActionResult.error(appString(R.string.gpu_direct_unconfirmed))
         }
+        directClocks?.record(state.bootId, buildMap {
+            if (minArg != "keep") put(DirectClocks.GPU_MIN, minVal)
+            if (maxArg != "keep") put(DirectClocks.GPU_MAX, maxVal)
+        })
         val rangeText = appString(R.string.gpu_clock_range, perfMhz(rMin, gpu.hzMultiplier), perfMhz(rMax, gpu.hzMultiplier))
         if ((minVal != null && minVal != rMin) || (maxVal != null && maxVal != rMax)) {
             return ActionResult.success(appString(R.string.gpu_effective_range, rangeText), showNotice = true)
@@ -1429,6 +1502,11 @@ OWNER=%s
     // Runs on CONTROL so a tap never queues behind background scans.
     suspend fun submitPriorityRecovery(state: ExynosPerfUiState): RecoverySubmission {
         if (!state.module.active) return RecoverySubmission(ActionResult.moduleRequired(appString(R.string.priority_recovery_feature)), null)
+        // The module refuses to recover a worker from an earlier boot. Those lanes are restored instead.
+        val stopped = state.priorities.values.filter { it.stopped }
+        if (stopped.isNotEmpty() && stopped.none { it.sessionCurrentBoot }) {
+            return RecoverySubmission(restoreEarlierBootLanes(ShellLane.CONTROL), null)
+        }
         var current = state
         if (current.priorityWorkerSession == null && current.priorities.values.none { it.workerSession != null }) {
             val read = fetchPriorityStates(state.module.ctlPath, state.bootId, state.gpu, state.clusters, ShellLane.CONTROL)
@@ -1809,9 +1887,12 @@ OWNER=%s
             val targetMaxKhz = max?.let { perfRawFrequency(it) }
             val desiredMaxKhz = cluster.requestedMaxKhz ?: cluster.effectiveMaxKhz
             val liveMatches = targetMaxKhz == null || cluster.effectiveMaxKhz == targetMaxKhz
-            if (state.module.active && cluster.saved && cluster.governor == targetGov &&
-                (targetMaxKhz == null || (desiredMaxKhz == targetMaxKhz && liveMatches))
-            ) {
+            val maxMatches = when (max) {
+                null -> true
+                STOCK_CLOCK -> cluster.stockMax
+                else -> !cluster.stockMax && (targetMaxKhz == null || (desiredMaxKhz == targetMaxKhz && liveMatches))
+            }
+            if (state.module.active && (cluster.saved || max == STOCK_CLOCK) && cluster.governor == targetGov && maxMatches) {
                 continue
             }
             steps += PresetStep(cluster.id) {
@@ -1830,8 +1911,10 @@ OWNER=%s
             val targetMin = perfRawFrequency(min, gpu.hzMultiplier)
             val targetMax = perfRawFrequency(max, gpu.hzMultiplier)
             val gpuMatches = state.module.active && gpu.saved && gpu.governor == gov &&
-                (targetMin == null || ((gpu.requestedMin ?: gpu.min) == targetMin && gpu.min == targetMin)) &&
-                (targetMax == null || ((gpu.requestedMax ?: gpu.max) == targetMax && gpu.max == targetMax))
+                (if (min == STOCK_CLOCK) gpu.stockMin
+                else targetMin == null || (!gpu.stockMin && (gpu.requestedMin ?: gpu.min) == targetMin && gpu.min == targetMin)) &&
+                (if (max == STOCK_CLOCK) gpu.stockMax
+                else targetMax == null || (!gpu.stockMax && (gpu.requestedMax ?: gpu.max) == targetMax && gpu.max == targetMax))
             if (!gpuMatches) {
                 steps += PresetStep("gpu") {
                     val r = applyGpuPolicy(currentState, currentState.gpu ?: gpu, gov, min, max)
@@ -1982,22 +2065,23 @@ OWNER=%s
         for (cluster in currentState.clusters) {
             val defaultGov = when {
                 PerfGovernorGuard.isCflmWaltGuarded(cluster) -> "walt"
+                cluster.stockGovernor != null -> cluster.stockGovernor
                 "energy_aware" in cluster.governors -> "energy_aware"
                 "schedutil" in cluster.governors -> "schedutil"
                 else -> PerfGovernorGuard.allowedGovernors(cluster).firstOrNull() ?: cluster.governor
             }
-            val maxMhz = cluster.frequenciesKhz.maxOrNull()?.let { perfMhz(it) } ?: ""
-            val r = applyCpuPolicy(currentState, cluster, defaultGov, maxMhz)
+            val r = applyCpuPolicy(currentState, cluster, defaultGov, STOCK_CLOCK)
             if (r.ok && currentState.module.active) currentState = currentState.copy(revision = currentState.revision + 1)
             else if (!r.ok) errors += appString(R.string.control_error_detail, cluster.id, r.message)
         }
 
         currentState.gpu?.let { gpu ->
-            val defaultGov = listOf("sgpu_governor", "msm-adreno-tz", "simple_ondemand")
-                .firstOrNull { it in gpu.governors } ?: gpu.governor
-            val minMhz = gpu.frequencies.minOrNull()?.let { perfMhz(it, gpu.hzMultiplier) } ?: ""
-            val maxMhz = gpu.frequencies.maxOrNull()?.let { perfMhz(it, gpu.hzMultiplier) } ?: ""
-            val r = applyGpuPolicy(currentState, gpu, defaultGov, minMhz, maxMhz)
+            val defaultGov = PerfGovernorGuard.stockGpuGovernor(gpu.governors) ?: gpu.governor
+            // An older module cannot remove a KGSL maximum, so use the full range there.
+            val oldKgsl = currentState.module.active && !gpu.isExynosSgpu &&
+                (currentState.module.versionCode ?: 0) < KGSL_RELEASE_MODULE
+            val maxMhz = gpu.frequencies.maxOrNull()?.takeIf { oldKgsl }?.let { perfMhz(it, gpu.hzMultiplier) } ?: STOCK_CLOCK
+            val r = applyGpuPolicy(currentState, gpu, defaultGov, STOCK_CLOCK, maxMhz)
             if (!r.ok) errors += appString(R.string.step_gpu, r.message)
         }
 
@@ -2072,6 +2156,7 @@ OWNER=%s
         liveClusters: List<PerfCluster>,
         arr: JSONArray?,
         anyCflm: Boolean,
+        bootId: String,
     ): List<PerfCluster> {
         val metaById = buildMap {
             if (arr != null) {
@@ -2086,11 +2171,18 @@ OWNER=%s
             return liveClusters.map { cluster ->
                 val meta = metaById[cluster.id]
                 val desired = meta?.optJSONObject("desired")
-                val desiredMax = desired?.optString("max")?.toLongOrNull()
-                cluster.copy(
-                    requestedMaxKhz = cluster.savedMaxOrRequested(desiredMax),
-                    saved = meta?.optBoolean("saved", false) == true,
-                    bootEnabled = (meta?.optInt("boot", 0) ?: 0) == 1 || meta?.optBoolean("boot", false) == true,
+                val saved = meta?.optBoolean("saved", false) == true
+                cluster.withBoot(
+                    SavedPolicy(
+                        governor = desired?.optString("governor")?.takeIf { saved },
+                        maxKhz = desired?.optString("max")?.toLongOrNull(),
+                        inForce = saved && meta.appliedThisBoot("restore"),
+                        firstGovernor = meta?.optJSONObject("restore")?.optString("governor"),
+                        atBoot = (meta?.optInt("boot", 0) ?: 0) == 1 || meta?.optBoolean("boot", false) == true,
+                    ),
+                    bootId,
+                ).copy(
+                    saved = saved,
                     cflmWaltGuarded = cluster.cflmWaltGuarded || anyCflm || meta?.optBoolean("cflm_walt_guard", false) == true,
                 )
             }
@@ -2122,20 +2214,25 @@ OWNER=%s
         }.sortedBy { it.id.removePrefix("policy").toIntOrNull() ?: Int.MAX_VALUE }
     }
 
-    private fun mergeModuleGpu(liveGpu: PerfGpuControl?, hw: JSONObject): PerfGpuControl? {
+    /** The controller reports "restore" as null until a clock is applied in the current boot. */
+    private fun JSONObject?.appliedThisBoot(key: String): Boolean = this != null && (!has(key) || !isNull(key))
+
+    private fun mergeModuleGpu(liveGpu: PerfGpuControl?, hw: JSONObject, bootId: String): PerfGpuControl? {
         val bootGpu = hw.optInt("boot_gpu", 0) == 1 || hw.optBoolean("boot_gpu", false)
         val gpuSaved = hw.optBoolean("gpu_saved", false)
         val o = hw.optJSONObject("gpu")
-        val desiredGpu = o?.optJSONObject("desired")
+        val desiredGpu = hw.optJSONObject("gpu_desired") ?: o?.optJSONObject("desired")
         val reqMin = desiredGpu?.optString("min")?.toLongOrNull() ?: o?.optString("requested_min")?.toLongOrNull()
         val reqMax = desiredGpu?.optString("max")?.toLongOrNull() ?: o?.optString("requested_max")?.toLongOrNull()
         if (liveGpu != null) {
-            return liveGpu.copy(
-                requestedMin = reqMin ?: liveGpu.requestedMin,
-                requestedMax = reqMax ?: liveGpu.requestedMax,
-                saved = gpuSaved,
-                bootEnabled = bootGpu,
-            )
+            return liveGpu.withSaved(
+                governor = desiredGpu?.optString("governor") ?: liveGpu.governor.takeIf { gpuSaved },
+                min = reqMin,
+                max = reqMax,
+                inForce = gpuSaved && hw.appliedThisBoot("gpu_restore"),
+                atBoot = bootGpu,
+                direct = directClocks?.limits(bootId).orEmpty(),
+            ).copy(saved = gpuSaved)
         }
         if (o == null) return null
         if (!o.optBoolean("available", true)) return null

@@ -28,6 +28,9 @@
     <string name="status_paused">Paused</string>
     <string name="status_update_pending_reboot">%1$s · Update staged</string>
     <string name="status_module_version">%1$s · Module %2$s</string>
+    <string name="status_module_only">Module %1$s</string>
+    <string name="action_update">Update</string>
+    <string name="cd_update_module">Update the module to %1$s</string>
     <string name="status_module_active">Active</string>
     <string name="status_module_staged_reboot">%1$s · Module staged</string>
     <string name="status_direct_root">%1$s · Direct Root</string>
@@ -47,6 +50,11 @@
     <string name="overview_gpu">GPU</string>
     <string name="overview_bat_temp">Battery %1$s</string>
     <string name="overview_skin_temp">Skin %1$s</string>
+    <string name="overview_power_siop">SIOP %1$d%%</string>
+    <string name="overview_rail_soc">SoC %1$s</string>
+    <string name="overview_rail_cpu">CPU %1$s</string>
+    <string name="overview_rail_gpu">GPU %1$s</string>
+    <string name="overview_rail_mem">Mem %1$s</string>
     <string name="thermal_reading">Reading sensors…</string>
     <string name="thermal_throttling">Throttling active</string>
     <string name="thermal_throttled_by">Throttled · %1$s</string>
@@ -71,17 +79,22 @@
     <string name="cluster_max_picker_title">%1$s · Maximum</string>
     <string name="gpu_title_xclipse">GPU · Xclipse 920</string>
     <string name="gpu_title_generic">GPU (%1$s)</string>
-    <string name="gpu_live_clock">Live %1$s</string>
     <string name="gpu_min_picker_title">GPU · Minimum</string>
     <string name="gpu_max_picker_title">GPU · Maximum</string>
     <string name="gov_chip_label">Gov · %1$s</string>
+    <string name="gov_chip_stock">Stock · %1$s</string>
+    <string name="clock_stock">Stock</string>
+    <string name="live_clock_now">Now %1$s MHz</string>
+    <string name="live_clock_throttled">throttled to %1$s</string>
+    <string name="live_clock_throttled_by">throttled to %1$s by %2$s</string>
+    <string name="live_clock_limited">limited to %1$s</string>
+    <string name="live_clock_limited_by">limited to %1$s by %2$s</string>
+    <string name="live_clock_range">%1$s–%2$s</string>
+    <string name="clock_stock_detail">Tweaks sets no limit here. The governor and Samsung\'s own limits decide.</string>
+    <string name="clock_saved_idle">%1$s MHz is saved but hasn\'t been applied since the restart.</string>
+    <string name="cd_clock_to_stock">Return to stock: %1$s</string>
+    <string name="action_use">Use</string>
     <string name="cd_change_governor">Change governor</string>
-    <string name="cap_capped_mhz">Capped · %1$s MHz</string>
-    <string name="cap_live_mhz">Live cap · %1$s MHz</string>
-    <string name="cap_capped_range">Capped · %1$s–%2$s MHz</string>
-    <string name="cap_live_range">Live cap · %1$s–%2$s MHz</string>
-    <string name="cap_throttled_agent">Throttled · %1$s MHz (%2$s)</string>
-    <string name="cap_info_hold_agent">Cap · %1$s MHz (%2$s)</string>
 
     <!-- Frequency Picker -->
     <string name="freq_unchanged">Unchanged</string>
@@ -169,6 +182,7 @@
     <!-- Settings Sheet -->
     <string name="settings_title">Settings</string>
     <string name="settings_module_badge_update">Active · update staged</string>
+    <string name="settings_module_badge_outdated">%1$s · %2$s available</string>
     <string name="settings_module_badge_active">Active %1$s</string>
     <string name="settings_module_badge_staged">Staged</string>
     <string name="settings_module_badge_disabled">Installed (disabled)</string>

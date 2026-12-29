@@ -34,7 +34,14 @@ def main():
         manifest["source_sha256"][str(original.relative_to(repo))] = hashlib.sha256(data).hexdigest()
 
     native = repo / "ksu_module/exynos2200_perf/native/perf_fsync.c"
-    for source in (native, native.with_name("cluster_ceiling.h"), native.with_name("camera_qos.h")):
+    power_probe = repo / "ksu_module/exynos2200_perf/native/power_probe.c"
+    for source in (
+        native,
+        native.with_name("cluster_ceiling.h"),
+        native.with_name("camera_qos.h"),
+        power_probe,
+        power_probe.with_name("power_probe.h"),
+    ):
         data = source.read_bytes()
         (sources / source.name).write_bytes(data)
         manifest["source_sha256"][str(source.relative_to(repo))] = hashlib.sha256(data).hexdigest()
@@ -74,19 +81,29 @@ def main():
             "-fstack-protector-strong", "-Wl,-z,relro,-z,now,-z,noexecstack",
             str(sources / native.name), "-ldl", "-o", str(a.output / "exynos2200-perf-fsync"),
         ])
+        run_step("power_probe", [
+            str(a.cc), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-D_FORTIFY_SOURCE=2",
+            "-fstack-protector-strong", "-fPIE", "-pie", "-Wl,-z,relro,-z,now,-z,noexecstack",
+            str(sources / power_probe.name), "-o", str(a.output / "exynos2200-power-probe"),
+        ])
 
         jar_sha = hashlib.sha256((a.output / "exynos2200-perf-worker.jar").read_bytes()).hexdigest()
         fsync_sha = hashlib.sha256((a.output / "exynos2200-perf-fsync").read_bytes()).hexdigest()
+        power_sha = hashlib.sha256((a.output / "exynos2200-power-probe").read_bytes()).hexdigest()
         (a.output / "exynos2200-perf-worker.jar.sha256").write_text(jar_sha + "\n")
         manifest["jar_sha256"] = jar_sha
         manifest["fsync_sha256"] = fsync_sha
+        manifest["power_probe_sha256"] = power_sha
         manifest["mode"] = "full"
 
         if a.sync_module:
+            jni_probe = repo / "app/src/main/jniLibs/arm64-v8a/libexynos2200_power_probe.so"
             for src, dst, mode in [
                 (a.output / "exynos2200-perf-worker.jar", module / "system/framework/exynos2200-perf-worker.jar", 0o644),
                 (a.output / "exynos2200-perf-worker.jar.sha256", module / "system/framework/exynos2200-perf-worker.jar.sha256", 0o644),
                 (a.output / "exynos2200-perf-fsync", module / "system/bin/exynos2200-perf-fsync", 0o755),
+                (a.output / "exynos2200-power-probe", module / "system/bin/exynos2200-power-probe", 0o755),
+                (a.output / "exynos2200-power-probe", jni_probe, 0o755),
             ]:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)
@@ -94,13 +111,21 @@ def main():
     elif a.allow_package_only:
         jar_path = module / "system/framework/exynos2200-perf-worker.jar"
         fsync_path = module / "system/bin/exynos2200-perf-fsync"
-        if not jar_path.is_file() or not fsync_path.is_file():
-            raise SystemExit("Toolchain missing and prebuilt worker JAR / perf-fsync not found in ksu_module/")
+        power_path = module / "system/bin/exynos2200-power-probe"
+        if not jar_path.is_file() or not fsync_path.is_file() or not power_path.is_file():
+            raise SystemExit("Toolchain missing and prebuilt worker JAR / perf-fsync / power-probe not found in ksu_module/")
         jar_sha = hashlib.sha256(jar_path.read_bytes()).hexdigest()
         fsync_sha = hashlib.sha256(fsync_path.read_bytes()).hexdigest()
+        power_sha = hashlib.sha256(power_path.read_bytes()).hexdigest()
         manifest["jar_sha256"] = jar_sha
         manifest["fsync_sha256"] = fsync_sha
+        manifest["power_probe_sha256"] = power_sha
         manifest["mode"] = "package-only"
+        if a.sync_module:
+            jni_probe = repo / "app/src/main/jniLibs/arm64-v8a/libexynos2200_power_probe.so"
+            jni_probe.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(power_path, jni_probe)
+            jni_probe.chmod(0o755)
         print("[build-perf-worker] SDK/NDK toolchain not found; packaging existing prebuilt binaries + latest scripts")
     else:
         raise SystemExit(
@@ -142,7 +167,13 @@ def main():
         (repo / "app/src/main/assets/tweak-exynos2200-module.zip.sha256").write_text(zip_sha + "\n")
 
     (a.output / "build.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print(json.dumps({"status": "ok", "jar_sha256": jar_sha, "fsync_sha256": fsync_sha, "module_zip_sha256": zip_sha}, indent=2))
+    print(json.dumps({
+        "status": "ok",
+        "jar_sha256": jar_sha,
+        "fsync_sha256": fsync_sha,
+        "power_probe_sha256": power_sha,
+        "module_zip_sha256": zip_sha,
+    }, indent=2))
 
 if __name__ == "__main__":
     main()

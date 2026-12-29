@@ -56,6 +56,7 @@ internal fun PerfFrequencyPickerSheet(
     enabled: Boolean = true,
     emptyLabel: String = stringResource(R.string.freq_unchanged),
     allowCustomInput: Boolean = true,
+    onStock: (() -> Unit)? = null,
     validValue: (String) -> Boolean = { it.trim().toBigDecimalOrNull() != null },
 ) {
     val options = remember(choices) { choices.distinct().sortedBy { it.toBigDecimalOrNull() } }
@@ -89,6 +90,28 @@ internal fun PerfFrequencyPickerSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            if (onStock != null) {
+                Row(
+                    Modifier.fillMaxWidth().selectable(
+                        selected = value.isBlank(),
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = onStock,
+                    ).testTag("frequency-picker-stock").padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.clock_stock), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.clock_stock_detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(selected = value.isBlank(), onClick = null, enabled = enabled)
+                }
+            }
             if (allowCustomInput) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

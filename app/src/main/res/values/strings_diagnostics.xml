@@ -72,6 +72,14 @@
     <string name="diagnostics_module_active">active</string>
     <string name="diagnostics_module_staged">staged</string>
     <string name="diagnostics_module_absent">absent</string>
+    <string name="diagnostics_power_probe">Power probe: native C (%1$s · %2$.1f ms)</string>
+    <string name="diagnostics_pmic_rails">PMIC rails · %1$s</string>
+    <string name="diagnostics_pmic_little">LITTLE %1$s</string>
+    <string name="diagnostics_pmic_mid_prime">Mid+Prime %1$s (shared)</string>
+    <string name="diagnostics_pmic_gpu">GPU %1$s</string>
+    <string name="diagnostics_pmic_mem">LPDDR5 %1$s</string>
+    <string name="diagnostics_pmic_mif">MIF+SRAM %1$s</string>
+    <string name="diagnostics_pmic_soc">SoC %1$s</string>
 
     <!-- Settings Sheet -->
     <string name="sdhms_feature_limits">Samsung feature restrictions · %1$s</string>
@@ -142,7 +150,6 @@
     <string name="limiter_npu">NPU QoS</string>
     <string name="limiter_pago">PAGO QoS</string>
     <string name="limiter_qos">Kernel QoS</string>
-    <string name="cluster_current_mhz">· %1$s MHz</string>
 
     <!-- Android thermal severity, in platform order -->
     <string-array name="android_thermal_levels">

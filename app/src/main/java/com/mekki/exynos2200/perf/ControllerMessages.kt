@@ -74,6 +74,7 @@ internal fun controllerMessage(raw: String): String {
         "Live values changed, but the saved CPU policy could not be recorded." -> R.string.ctl_live_values_changed_but_the_saved_cpu_policy
         "Could not hold the selected cluster clock ceiling." -> R.string.ctl_could_not_hold_the_selected_cluster_clock_ceiling
         "Cluster ceiling applied and verified." -> R.string.ctl_cluster_ceiling_applied_and_verified
+        "Clock limit removed." -> R.string.ctl_clock_limit_removed
         "GPU controls changed before any hardware write. Refresh and review." -> R.string.ctl_gpu_controls_changed_before_any_hardware_write_refresh
         "Live values changed, but the saved GPU policy could not be recorded." -> R.string.ctl_live_values_changed_but_the_saved_gpu_policy
         "Root access is required." -> R.string.ctl_root_access_is_required

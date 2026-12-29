@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.mekki.exynos2200.R
 import com.mekki.exynos2200.perf.ExynosPerfUiState
 import com.mekki.exynos2200.perf.PerfPresets
+import com.mekki.exynos2200.perf.STOCK_CLOCK
 
 @Composable
 internal fun SaveCurrentPresetDialog(
@@ -134,6 +135,7 @@ internal fun presetSettingValue(state: ExynosPerfUiState, key: String, value: St
         "MAXIMUM" -> stringResource(R.string.samsung_processing_maximum)
         else -> value
     }
+    value == STOCK_CLOCK -> stringResource(R.string.clock_stock)
     key.endsWith(".max") || key.endsWith(".min") || key.endsWith(".maximum") ->
         stringResource(R.string.freq_mhz_value, value)
     key.endsWith("LimitC") && value == "0" -> stringResource(R.string.thermal_bypass_limit_off)

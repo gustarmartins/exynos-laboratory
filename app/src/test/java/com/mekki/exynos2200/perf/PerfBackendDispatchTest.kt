@@ -1,5 +1,7 @@
 package com.mekki.exynos2200.perf
 
+import com.mekki.exynos2200.appString
+import com.mekki.exynos2200.R
 import com.mekki.exynos2200.root.CommandResult
 import com.mekki.exynos2200.root.RootCommandRunner
 import com.mekki.exynos2200.root.ShellLane
@@ -43,15 +45,42 @@ class PerfBackendDispatchTest {
     @Test fun priorityRestoreAsksTheModuleOnceAndNeverTouchesThermalBypass() = runBlocking {
         val runner = RecordingRunner { CommandResult(0, "", "") }
         val backend = PerfBackend(runner)
-        assertFalse(backend.restorePriorityAfterReboot("dm3q"))
+        assertFalse(backend.restorePriorityAfterReboot("dm3q").ok)
         assertTrue(runner.commands.isEmpty())
-        assertTrue(backend.restorePriorityAfterReboot("r11s"))
+        assertTrue(backend.restorePriorityAfterReboot("r11s").ok)
         val call = runner.commands.single()
         assertTrue("managed priority-restore" in call)
         assertTrue("'priority-restore)'" in call && "/disable" in call && "/remove" in call)
         assertFalse("thermal-bypass" in call || "managed boot" in call)
         val failing = PerfBackend(RecordingRunner { CommandResult(75, "", "") })
-        assertFalse(failing.restorePriorityAfterReboot("r11s"))
+        assertFalse(failing.restorePriorityAfterReboot("r11s").ok)
+        // Without the command (module 1.0.0) nothing was restored, so a later update must try again.
+        assertTrue("(exit 3)" in call)
+        val old = PerfBackend(RecordingRunner { CommandResult(3, "", "") }).restorePriorityAfterReboot("r11s")
+        assertFalse(old.ok)
+        assertEquals(appString(R.string.priority_restore_needs_update), old.message)
+    }
+
+    @Test
+    fun recoverRestoresLanesFromAnEarlierBoot() = runBlocking {
+        fun lane(resource: PriorityResource, thisBoot: Boolean) = resource to PriorityLaneState(
+            resource = resource, enabled = true, workerStopped = true, workerSession = "ws-1", sessionCurrentBoot = thisBoot,
+        )
+        val earlier = recoveryState().copy(
+            priorities = mapOf(lane(PriorityResource.CPU_UFC, false), lane(PriorityResource.GPU, false)),
+        )
+        val runner = RecordingRunner { CommandResult(0, "", "") }
+        val submitted = PerfBackend(runner).submitPriorityRecovery(earlier)
+        assertTrue(submitted.result.ok)
+        assertEquals(null, submitted.txId)
+        assertTrue("managed priority-restore" in runner.commands.single())
+        assertFalse("frequency-recover" in runner.commands.single())
+
+        // A dead worker of this boot still goes through recovery.
+        val mixed = earlier.copy(priorities = earlier.priorities + lane(PriorityResource.GPU, true))
+        val recovery = RecordingRunner { CommandResult(0, "", "") }
+        PerfBackend(recovery).submitPriorityRecovery(mixed)
+        assertTrue("frequency-recover ws-1" in recovery.commands.first())
     }
 
     @Test

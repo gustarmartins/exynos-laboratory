@@ -278,14 +278,17 @@ object PerfPresets {
         state.clusters.forEach { cluster ->
             put("${cluster.id}.governor", cluster.governor)
             val max = cluster.requestedMaxKhz ?: cluster.effectiveMaxKhz
-            if (max > 0L) put("${cluster.id}.max", perfMhz(max))
+            if (cluster.stockMax) put("${cluster.id}.max", STOCK_CLOCK)
+            else if (max > 0L) put("${cluster.id}.max", perfMhz(max))
         }
         state.gpu?.let { gpu ->
             put("gpu.governor", gpu.governor)
             val min = gpu.requestedMin ?: gpu.min
             val max = gpu.requestedMax ?: gpu.max
-            if (min > 0L) put("gpu.min", perfMhz(min, gpu.hzMultiplier))
-            if (max > 0L) put("gpu.max", perfMhz(max, gpu.hzMultiplier))
+            if (gpu.stockMin) put("gpu.min", STOCK_CLOCK)
+            else if (min > 0L) put("gpu.min", perfMhz(min, gpu.hzMultiplier))
+            if (gpu.stockMax) put("gpu.max", STOCK_CLOCK)
+            else if (max > 0L) put("gpu.max", perfMhz(max, gpu.hzMultiplier))
         }
         if (state.module.active) {
             state.priorities[PriorityResource.GPU]?.let { lane ->
@@ -367,6 +370,7 @@ object PerfPresets {
 
     fun valueMatches(key: String, expected: String, actual: String?): Boolean {
         if (actual == null) return false
+        if (expected == STOCK_CLOCK || actual == STOCK_CLOCK) return expected == actual
         return if (key.endsWith(".max") || key.endsWith(".min") || key.endsWith(".maximum")) {
             perfRawFrequency(expected, 1) == perfRawFrequency(actual, 1)
         } else {

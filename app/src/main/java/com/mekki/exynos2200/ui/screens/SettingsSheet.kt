@@ -16,12 +16,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -47,10 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mekki.exynos2200.BuildConfig
 import com.mekki.exynos2200.R
+import com.mekki.exynos2200.overlay.OverlayNotificationStyle
+import com.mekki.exynos2200.overlay.OverlayPreferences
 import com.mekki.exynos2200.perf.ExynosPerfUiState
 import com.mekki.exynos2200.perf.ModuleInstaller
 import com.mekki.exynos2200.ui.guide.guideSettingsTitle
@@ -82,10 +88,12 @@ internal fun SettingsSheet(
     onPollingInterval: (PollingInterval) -> Unit,
     onRestoreDefaults: (resetSamsung: Boolean) -> Unit,
     onOpenGuide: () -> Unit = {},
+    onOpenOverlaySettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val colors = LocalExynosColors.current
+    val overlayConfig by OverlayPreferences.observe(context).collectAsStateWithLifecycle()
     val moduleBusy = "module-install" in state.busyControls
     var showInstallConfirm by remember { mutableStateOf(false) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
@@ -240,6 +248,87 @@ internal fun SettingsSheet(
         ) {
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge)
             MonitorSettings()
+
+            Surface(
+                onClick = onOpenOverlaySettings,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings-open-overlay"),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.settings_overlay_section_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Layers,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = if (overlayConfig.isAnyMonitorActive) colors.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.settings_overlay_entry_title),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                stringResource(R.string.settings_overlay_entry_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val overlayActive = overlayConfig.overlayEnabled
+                            val notifActive = overlayConfig.notificationStyle != OverlayNotificationStyle.OFF
+                            val statusText = when {
+                                overlayActive && notifActive ->
+                                    stringResource(R.string.settings_overlay_status_both)
+                                overlayActive ->
+                                    stringResource(
+                                        R.string.settings_overlay_status_overlay,
+                                        stringResource(overlayLayoutLabelRes(overlayConfig.layoutStyle)),
+                                    )
+                                notifActive ->
+                                    stringResource(
+                                        R.string.settings_overlay_status_notification,
+                                        stringResource(overlayNotificationShortLabelRes(overlayConfig.notificationStyle)),
+                                    )
+                                else -> stringResource(R.string.settings_overlay_status_off)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (overlayConfig.isAnyMonitorActive) {
+                                    colors.accentContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                            ) {
+                                Text(
+                                    statusText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (overlayConfig.isAnyMonitorActive) colors.accent else colors.muted,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
             ShareAppLogButton()
 
             Surface(
@@ -257,6 +346,8 @@ internal fun SettingsSheet(
                         val badgeText = when {
                             state.module.active && state.module.pendingReboot ->
                                 stringResource(R.string.settings_module_badge_update)
+                            state.module.outdated ->
+                                stringResource(R.string.settings_module_badge_outdated, state.module.version.orEmpty(), BuildConfig.MODULE_VERSION)
                             state.module.active ->
                                 stringResource(R.string.settings_module_badge_active, state.module.version ?: "").trim()
                             state.module.pendingReboot ->
@@ -266,7 +357,7 @@ internal fun SettingsSheet(
                             else -> stringResource(R.string.settings_module_badge_absent)
                         }
                         val badgeColor = when {
-                            state.module.active && !state.module.pendingReboot -> colors.success
+                            state.module.active && !state.module.pendingReboot && !state.module.outdated -> colors.success
                             state.module.pendingReboot || state.module.installed -> colors.warning
                             else -> colors.muted
                         }
@@ -293,10 +384,11 @@ internal fun SettingsSheet(
                             Button(enabled = !moduleBusy, onClick = { showInstallConfirm = true }) {
                                 Text(
                                     stringResource(
-                                        if (state.module.installed || state.module.pendingReboot) {
-                                            R.string.settings_module_reinstall_cli
-                                        } else {
-                                            R.string.settings_module_flash_cli
+                                        when {
+                                            state.module.outdated -> R.string.action_update
+                                            state.module.installed || state.module.pendingReboot ->
+                                                R.string.settings_module_reinstall_cli
+                                            else -> R.string.settings_module_flash_cli
                                         },
                                     ),
                                 )

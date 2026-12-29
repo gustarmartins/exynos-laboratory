@@ -47,6 +47,21 @@ object PerfGovernorGuard {
         isGovernorAllowed(it, cluster, hardwareGuarded, sysModuleRoot, cpuRoot)
     }
 
+    /**
+     * The governor the phone runs without Tweaks, in the same order as the module's own rule. Many
+     * kernels boot on "performance" and a vendor script picks the real one later.
+     */
+    fun stockGovernor(available: List<String>, vendor: String?, kernel: String?, firstSeen: String?): String? {
+        fun String?.usable() = takeIf { it in available && it !in setOf("performance", "powersave", "userspace") }
+        return vendor?.takeIf { it in available }
+            ?: "walt".usable() ?: kernel.usable() ?: firstSeen.usable()
+            ?: listOf("energy_step", "energy_aware", "schedutil").firstOrNull { it in available }
+    }
+
+    fun stockGpuGovernor(available: List<String>): String? =
+        listOf("sgpu_governor", "msm-adreno-tz", "simple_ondemand").firstOrNull { it in available }
+            ?: available.singleOrNull()
+
     fun blockedReason(governor: String): String =
         appString(R.string.governor_blocked, governor)
 

@@ -111,6 +111,7 @@
     <string name="preset_row_gpu_range">GPU range</string>
     <string name="preset_row_gpu">GPU</string>
     <string name="preset_value_range">%1$s–%2$s MHz</string>
+    <string name="preset_value_range_mixed">Min %1$s · Max %2$s</string>
     <string name="preset_value_unknown">—</string>
     <string name="preset_value_delta">%1$s°C</string>
     <string name="preset_tb_on">On · %1$s</string>

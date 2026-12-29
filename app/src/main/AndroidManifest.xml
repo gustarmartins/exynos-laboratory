@@ -6,6 +6,8 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -57,6 +59,15 @@
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled thermal monitoring, completion of pending limit edits and priority worker recovery" />
+        </service>
+        <service
+            android:name=".overlay.TelemetryOverlayService"
+            android:configChanges="density|screenSize|orientation|screenLayout|smallestScreenSize"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled floating hardware telemetry overlay and live telemetry notification" />
         </service>
         <receiver android:name=".ThermalEventReceiver" android:exported="false" />
         <receiver android:name=".MonitorBootReceiver" android:exported="false">

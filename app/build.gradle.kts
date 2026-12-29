@@ -27,6 +27,10 @@ val guideDir = rootProject.file("wiki")
 val withGuide = providers.gradleProperty("withGuide").isPresent
 if (withGuide) require(File(guideDir, "content/guide.xml").isFile) { "-PwithGuide needs ${guideDir.path}/content/guide.xml" }
 
+val bundledModule = Properties().apply {
+    load(providers.fileContents(rootProject.layout.projectDirectory.file("ksu_module/exynos2200_perf/module.prop")).asText.get().reader())
+}
+
 android {
     namespace = "com.mekki.exynos2200"
     compileSdk = 37
@@ -35,9 +39,11 @@ android {
         applicationId = "com.mekki.exynos2200"
         minSdk = 31
         targetSdk = 37
-        versionCode = 45
-        versionName = "1.0.30"
+        versionCode = 47
+        versionName = "1.0.32"
         if (withGuide) versionNameSuffix = "-guide"
+        buildConfigField("int", "MODULE_VERSION_CODE", bundledModule.getProperty("versionCode"))
+        buildConfigField("String", "MODULE_VERSION", "\"${bundledModule.getProperty("version")}\"")
         testInstrumentationRunner = "com.mekki.exynos2200.MonitorProbe"
     }
 
@@ -61,6 +67,13 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+
+    packaging {
+        jniLibs {
+            // Extract native helpers to nativeLibraryDir so root can exec them.
+            useLegacyPackaging = true
+        }
     }
 
     compileOptions {
@@ -117,7 +130,13 @@ val syncKsuModule = tasks.register<Exec>("syncKsuModule") {
             include("*.java")
         },
     ).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(File(ksuModuleDir, "native/perf_fsync.c"), File(ksuModuleDir, "native/cluster_ceiling.h"), File(ksuModuleDir, "native/camera_qos.h")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        File(ksuModuleDir, "native/perf_fsync.c"),
+        File(ksuModuleDir, "native/cluster_ceiling.h"),
+        File(ksuModuleDir, "native/camera_qos.h"),
+        File(ksuModuleDir, "native/power_probe.c"),
+        File(ksuModuleDir, "native/power_probe.h"),
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(
         rootProject.fileTree(ksuModuleDir) {
             exclude(
@@ -125,6 +144,7 @@ val syncKsuModule = tasks.register<Exec>("syncKsuModule") {
                 "system/framework/exynos2200-perf-worker.jar",
                 "system/framework/exynos2200-perf-worker.jar.sha256",
                 "system/bin/exynos2200-perf-fsync",
+                "system/bin/exynos2200-power-probe",
             )
         },
     ).withPathSensitivity(PathSensitivity.RELATIVE)
@@ -132,9 +152,11 @@ val syncKsuModule = tasks.register<Exec>("syncKsuModule") {
     outputs.files(
         file("src/main/assets/tweak-exynos2200-module.zip"),
         file("src/main/assets/tweak-exynos2200-module.zip.sha256"),
+        file("src/main/jniLibs/arm64-v8a/libexynos2200_power_probe.so"),
         File(ksuModuleDir, "system/framework/exynos2200-perf-worker.jar"),
         File(ksuModuleDir, "system/framework/exynos2200-perf-worker.jar.sha256"),
         File(ksuModuleDir, "system/bin/exynos2200-perf-fsync"),
+        File(ksuModuleDir, "system/bin/exynos2200-power-probe"),
     )
 
     workingDir = rootProject.projectDir
@@ -151,7 +173,7 @@ val syncKsuModule = tasks.register<Exec>("syncKsuModule") {
 
 tasks.matching {
     it.name == "preBuild" ||
-        (it.name.startsWith("merge") && it.name.endsWith("Assets"))
+        (it.name.startsWith("merge") && (it.name.endsWith("Assets") || it.name.endsWith("JniLibFolders")))
 }.configureEach {
     dependsOn(syncKsuModule)
 }

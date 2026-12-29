@@ -378,6 +378,12 @@ frequency_recovery_unused_off() {
         "$_fuo_id" "$_fuo_rev" | cmp -s - "$_fuo_tx/receipt.json"
 }
 
+# A lane turned off under an earlier worker, whose own cleanup shows that its request is gone.
+frequency_recovery_retired_off() {
+    [ "$_fq_on" = 0 ] && [ ! -e "$STATE_DIR/frequency-sessions/$2/activations/$_fq_resource.v1" ] || return 1
+    frequency_cleanup_absent "$_fq_resource" "$_fq_session" "$1"
+}
+
 frequency_recovery_validate() {
     [ "$#" = 2 ] && [ "${_mq_boot_fenced:-0}" = 1 ] && [ "$ORIGIN" != boot ] && priority_uuid_valid "$2" || return 1
     if ! priority_payload_valid; then
@@ -409,7 +415,8 @@ frequency_recovery_validate() {
         priority_number_valid "$_fq_max" && [ "${#_fq_max}" -le 10 ] &&
             [ "$_fq_max" -le 2147483647 ] || return 1
         _fq_lane_worker=$(managed_get "$F_WORKER_KEY" '')
-        [ "$_fq_lane_worker" = "$2" ] || frequency_recovery_unused_off "$_fq_lane_worker" "$2" || return 1
+        [ "$_fq_lane_worker" = "$2" ] || frequency_recovery_unused_off "$_fq_lane_worker" "$2" ||
+            frequency_recovery_retired_off "$_fq_lane_worker" "$2" || return 1
         if [ "$_fq_on" = 1 ]; then
             [ "$_fq_max" -gt 0 ] || return 1
             if ! frequency_caps_cached_check "$_fq_resource" "$_fq_max"; then

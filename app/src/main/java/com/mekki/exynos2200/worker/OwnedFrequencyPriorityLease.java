@@ -6,7 +6,7 @@ public class OwnedFrequencyPriorityLease {
     public static final int LEASE_MS = 8000;
     public static final int RENEWAL_LEASE_MS = 7999;
     public static final int RENEW_AFTER_MS = 4000;
-    // HyPer applies queued updates late; readbacks took up to 1263 ms under load. Reread within this
+    // HyPer applies queued updates late; Reread within this
     // budget and always finish a read that has started.
     static final int READBACK_RETRY_MS = 50;
     static final int READBACK_RETRY_BUDGET_MS = 1500;

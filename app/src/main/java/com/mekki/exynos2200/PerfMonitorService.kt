@@ -27,10 +27,7 @@ open class PerfMonitorService : Service() {
         PriorityWatch(
             probe = backend::probePriority,
             recover = ::recoverCurrentWorkers,
-            restore = {
-                if (backend.restorePriorityAfterReboot()) ActionResult.success(getString(R.string.priority_restored))
-                else ActionResult.error(getString(R.string.priority_restore_waiting))
-            },
+            restore = { backend.restorePriorityAfterReboot() },
             canRestore = Build.DEVICE == "r11s",
         )
     }

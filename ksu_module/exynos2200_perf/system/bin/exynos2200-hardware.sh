@@ -1,3 +1,5 @@
+# The kernel's "no limit" CPU maximum. For the GPU, 0 releases either bound.
+HARDWARE_NO_LIMIT=2147483647
 hardware_gpu() {
     GPU_PATH= GPU_KIND= GPU_HZ=1
     if [ -r "$KGSL/devfreq/governor" ] && [ -r "$KGSL/devfreq/available_frequencies" ]; then
@@ -96,7 +98,7 @@ hardware_validate_gpu() {
         _hvg_min=$4; _hvg_max=$5
         [ "$_hvg_min" != keep ] || _hvg_min=$(rd "$GPU_PATH/min_freq")
         [ "$_hvg_max" != keep ] || _hvg_max=$(rd "$GPU_PATH/max_freq")
-        hardware_frequency_le "$_hvg_min" "$_hvg_max" || return 1
+        [ "$_hvg_max" = 0 ] || hardware_frequency_le "$_hvg_min" "$_hvg_max" || return 1
     fi
     # SGPU stores update independent PM QoS requests while reads return the aggregate, so an untouched
     # sibling is not our bound. Saved votes may cross (the ceiling wins), including max=0. Keep them.
@@ -216,7 +218,7 @@ hardware_default_policy_values() {
         hardware_uint "$DEFAULT_MAX" || return 1
         DEFAULT_MODE=requested-range
     elif awk -F. 'NR==1 {known=($1>5 || ($1==5 && $2>=4))} END {exit !known}' "$PROC_ROOT/sys/kernel/osrelease" 2>/dev/null; then
-        DEFAULT_MAX=2147483647; DEFAULT_MODE=freq-qos-release
+        DEFAULT_MAX=$HARDWARE_NO_LIMIT; DEFAULT_MODE=freq-qos-release
     fi
 }
 hardware_default_gpu_values() {
@@ -263,6 +265,11 @@ hardware_defaults() {
             managed_set_policy GPU_KIND "$GPU_KIND" GPU_PATH "$GPU_PATH" GPU_HZ "$GPU_HZ" \
                 GPU_GOVERNOR "$_hd_gov" GPU_MIN keep GPU_MAX keep GPU_DEFAULTS 1 ;;
     esac
+}
+# Saved clocks are in force only if they were applied on this kernel boot.
+hardware_applied_this_boot() {
+    managed_read "BASE_${1}_BOOT" ''
+    [ -n "$MANAGED_VALUE" ] && [ "$MANAGED_VALUE" = "$(boot_id)" ]
 }
 hardware_capture_policy() {
     _hcp_id=$1; _hcp_cores=$(rd "$CPU_ROOT/$1/related_cpus")
@@ -362,6 +369,8 @@ hardware_apply_policy() {
     if [ "${HARDWARE_RESTORING_SELECTION:-0}" = 1 ]; then
         [ "$(rd "$CPU_ROOT/$_hap_id/related_cpus")" = "$HARDWARE_SELECTION_CORES" ] || return 1
     fi
+    _hap_applied=0
+    ! hardware_applied_this_boot "$_hap_id" || _hap_applied=1
     hardware_capture_policy "$_hap_id" || return 1
     if [ "$(rd "$CPU_ROOT/$_hap_id/scaling_governor")" != "$_hap_gov" ]; then
         hardware_write "$CPU_ROOT/$_hap_id/scaling_governor" "$_hap_gov" || return 1
@@ -378,7 +387,9 @@ hardware_apply_policy() {
         HARDWARE_FAILURE='CPU policy membership changed during restoration. Review the partial result.'
         return 1
     fi
-    if [ "${HARDWARE_RESTORING_SELECTION:-0}" != 1 ] && [ "$_hap_max" = keep ] && [ "$(managed_get "CPU_${_hap_id}_CORES" '')" = "$_hap_cores" ]; then
+    # A governor change must not claim a maximum from an earlier boot.
+    if [ "${HARDWARE_RESTORING_SELECTION:-0}" != 1 ] && [ "$_hap_max" = keep ] && [ "$_hap_applied" = 1 ] &&
+       [ "$(managed_get "CPU_${_hap_id}_CORES" '')" = "$_hap_cores" ]; then
         _hap_max=$(managed_get "CPU_${_hap_id}_MAX" keep)
     fi
     HARDWARE_FAILURE="Live values changed, but the saved CPU policy could not be recorded."
@@ -388,6 +399,10 @@ hardware_apply_policy() {
     _hap_arm=0
     if [ "${HARDWARE_SETTING_DEFAULT:-0}" = 1 ] || [ "${HARDWARE_RESTORING_POLICY:-0}" = 1 ] || [ "$_hap_max" = keep ]; then
         _hap_owner=none
+    elif [ "$4" = "$HARDWARE_NO_LIMIT" ]; then
+        _hap_owner=none
+        HARDWARE_ACCEPTED=0
+        MANAGED_SUCCESS_MESSAGE='Clock limit removed.'
     elif [ "$4" != keep ]; then
         _hap_owner=none
         if [ "$CPU_ROOT" = /sys/devices/system/cpu/cpufreq ] && [ "$(getprop ro.product.device)" = r11s ] &&
@@ -409,6 +424,9 @@ hardware_apply_policy() {
         hardware_uint "$_hap_effective" && [ "$_hap_effective" -le "$_hap_max" ] || return 1
         HARDWARE_ACCEPTED=0
         MANAGED_SUCCESS_MESSAGE='Cluster ceiling applied and verified.'
+    elif [ "$4" = "$HARDWARE_NO_LIMIT" ]; then
+        # The previous holder drops its vote as soon as it sees the new owner.
+        sleep 0.1
     fi
     HARDWARE_FAILURE=
 }
@@ -418,6 +436,8 @@ hardware_apply_gpu() {
         return 1
     }
     _hag_gov=$3; _hag_min=$4; _hag_max=$5
+    _hag_applied=0
+    ! hardware_applied_this_boot GPU || _hag_applied=1
     hardware_capture_gpu || return 1
     if [ "$(rd "$GPU_PATH/governor")" != "$_hag_gov" ]; then
         hardware_write "$GPU_PATH/governor" "$_hag_gov" || return 1
@@ -427,7 +447,7 @@ hardware_apply_gpu() {
     else
         hardware_request_frequency "$GPU_PATH/min_freq" "$_hag_min" && hardware_request_frequency "$GPU_PATH/max_freq" "$_hag_max" || return 1
     fi
-    if [ "$GPU_KIND" = "$(managed_get GPU_KIND '')" ] && [ "$GPU_PATH" = "$(managed_get GPU_PATH '')" ] && [ "$GPU_HZ" = "$(managed_get GPU_HZ '')" ]; then
+    if [ "$_hag_applied" = 1 ] && [ "$GPU_KIND" = "$(managed_get GPU_KIND '')" ] && [ "$GPU_PATH" = "$(managed_get GPU_PATH '')" ] && [ "$GPU_HZ" = "$(managed_get GPU_HZ '')" ]; then
         [ "$_hag_min" != keep ] || _hag_min=$(managed_get GPU_MIN keep)
         [ "$_hag_max" != keep ] || _hag_max=$(managed_get GPU_MAX keep)
     fi

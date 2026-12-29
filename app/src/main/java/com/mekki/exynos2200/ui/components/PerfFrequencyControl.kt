@@ -3,6 +3,7 @@ package com.mekki.exynos2200.ui.components
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,9 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -31,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -62,9 +66,15 @@ internal fun PerfFrequencyControl(
     resetToken: Int = 0,
     hzMultiplier: Long = 1000L,
     pickerTitle: String = label,
-    emptyLabel: String = stringResource(if (keepBlank) R.string.freq_unchanged else R.string.freq_select),
+    /** Offers "Stock". A blank [value] then means Tweaks sets no limit. */
+    onStock: (() -> Unit)? = null,
+    emptyLabel: String = stringResource(
+        if (onStock != null) R.string.clock_stock else if (keepBlank) R.string.freq_unchanged else R.string.freq_select,
+    ),
     validValue: (String) -> Boolean = { perfFrequencyArgument(it, hzMultiplier) != null },
     headerPrefix: (@Composable () -> Unit)? = null,
+    /** Shown under the header across the full width. */
+    supporting: (@Composable () -> Unit)? = null,
 ) {
     var dragging by remember(id) { mutableStateOf<Float?>(null) }
     var dragRange by remember(id) { mutableStateOf<ClosedFloatingPointRange<Float>?>(null) }
@@ -125,54 +135,73 @@ internal fun PerfFrequencyControl(
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
+        // Wraps instead of squeezing the name on narrow screens and large fonts.
+        FlowRow(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-                if (headerPrefix != null) {
-                    headerPrefix()
-                } else {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            if (headerPrefix != null) {
+                headerPrefix()
+            } else {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Surface(
-                onClick = { if (enabled) expanded = true },
-                enabled = enabled,
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.heightIn(min = 32.dp).testTag("frequency-$id-pick"),
-            ) {
-                Row(
-                    Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (pendingSync) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.8.dp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onStock != null && displayValue.isNotBlank()) {
+                    Surface(
+                        onClick = onStock,
+                        enabled = enabled,
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp).testTag("frequency-$id-stock"),
+                    ) {
+                        Icon(
+                            Icons.Outlined.RestartAlt,
+                            contentDescription = stringResource(R.string.cd_clock_to_stock, pickerTitle),
+                            modifier = Modifier.padding(6.dp),
                         )
                     }
-                    Text(
-                        if (displayValue.isBlank()) emptyLabel else stringResource(R.string.freq_mhz_value, displayValue),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Icon(
-                        Icons.Outlined.ArrowDropDown,
-                        contentDescription = stringResource(R.string.cd_choose_frequency, label),
-                        modifier = Modifier.size(16.dp),
-                    )
+                }
+                val unmanaged = onStock != null && displayValue.isBlank()
+                Surface(
+                    onClick = { if (enabled) expanded = true },
+                    enabled = enabled,
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (unmanaged) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = if (unmanaged) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.heightIn(min = 32.dp).testTag("frequency-$id-pick"),
+                ) {
+                    Row(
+                        Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (pendingSync) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.8.dp,
+                                color = LocalContentColor.current,
+                            )
+                        }
+                        Text(
+                            if (displayValue.isBlank()) emptyLabel else stringResource(R.string.freq_mhz_value, displayValue),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Icon(
+                            Icons.Outlined.ArrowDropDown,
+                            contentDescription = stringResource(R.string.cd_choose_frequency, label),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
+        supporting?.invoke()
 
         if (upper > lower && (!stepChoices || stepped)) {
             val sliderCd = stringResource(R.string.cd_frequency_slider, label)
@@ -204,6 +233,17 @@ internal fun PerfFrequencyControl(
                         modifier = Modifier.alpha(if (hasSelection) 1f else 0f),
                     )
                 },
+                track = { slider ->
+                    if (hasSelection) {
+                        SliderDefaults.Track(slider, colors = sliderColors, enabled = enabled)
+                    } else {
+                        // No gap for the hidden thumb.
+                        SliderDefaults.Track(
+                            slider, colors = sliderColors, enabled = enabled,
+                            thumbTrackGapSize = 0.dp, trackInsideCornerSize = 8.dp,
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).testTag("frequency-$id-slider")
                     .semantics {
                         contentDescription = sliderCd
@@ -228,6 +268,12 @@ internal fun PerfFrequencyControl(
                 enabled = enabled,
                 emptyLabel = emptyLabel,
                 validValue = validValue,
+                onStock = onStock?.let { release ->
+                    {
+                        expanded = false
+                        release()
+                    }
+                },
                 onDismiss = { expanded = false },
                 onSelect = { choice ->
                     expanded = false

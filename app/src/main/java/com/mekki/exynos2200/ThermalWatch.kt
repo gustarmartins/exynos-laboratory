@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.mekki.exynos2200.perf.ThermalBypassState
 
-// Modules 105 and 106 store English messages. Translate for display, keep the tokens for actions.
+//
 internal fun heatWarningText(raw: String): String = buildList {
     if ("critical surface heat" in raw) add(appString(R.string.warn_surface_critical))
     if ("emergency surface heat" in raw) add(appString(R.string.warn_surface_emergency))

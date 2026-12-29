@@ -2,6 +2,7 @@ package com.mekki.exynos2200
 
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.mekki.exynos2200.perf.DirectClocks
 import com.mekki.exynos2200.perf.ExynosPerfUiState
 import com.mekki.exynos2200.perf.PerfBackend
 import com.mekki.exynos2200.perf.PerfPresets
@@ -19,7 +20,7 @@ import kotlinx.coroutines.withContext
 
 class PerformanceTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val backend = PerfBackend(LibsuRootRunner)
+    private val backend by lazy { PerfBackend(LibsuRootRunner, directClocks = DirectClocks(applicationContext)) }
 
     override fun onStartListening() {
         super.onStartListening()

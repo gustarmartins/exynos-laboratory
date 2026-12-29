@@ -19,6 +19,8 @@ import com.mekki.exynos2200.ui.theme.ThemeController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +38,7 @@ class ExynosPerfViewModel(
     application: Application,
     private val runner: RootCommandRunner,
     private val sdhmsBinder: SdhmsBinderTransport = AndroidSdhmsBinderTransport,
+    private val powerStream: NativePowerStream = NativePowerStream(application, runner),
 ) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, LibsuRootRunner, AndroidSdhmsBinderTransport)
 
@@ -81,7 +84,11 @@ class ExynosPerfViewModel(
             )
         }
     }
-    private val backend = PerfBackend(runner, application.getSystemService(android.hardware.display.DisplayManager::class.java))
+    private val backend = PerfBackend(
+        runner,
+        application.getSystemService(android.hardware.display.DisplayManager::class.java),
+        DirectClocks(application),
+    )
     private val sdhmsBridge = SdhmsBridge(application, runner, sdhmsBinder)
     @Volatile private var lastObservedSdhmsProcess: SdhmsProcessIdentity? = null
     private val thermalBypass = ThermalBypassController(application, runner)
@@ -243,14 +250,14 @@ class ExynosPerfViewModel(
         }
     }
 
-    /** Once per kernel boot: restarts lanes that were on before a full reboot (module 113). */
+    /** Once per kernel boot, after a module that supports it is running (113 or newer). */
     private fun schedulePriorityRestore(snap: BackendSnapshot) {
         if (!snap.module.active || snap.bootId.isBlank() || priorityRestoreBoot == snap.bootId) return
         priorityRestoreBoot = snap.bootId
         viewModelScope.launch {
-            val restored = withContext(Dispatchers.IO) { backend.restorePriorityAfterReboot() }
+            val restored = withContext(Dispatchers.IO) { backend.restorePriorityAfterReboot().ok }
             if (!restored) {
-                // Samsung or the controller was busy; the next refresh asks again.
+                // Busy, or an older module that an update can still replace. The next refresh asks again.
                 priorityRestoreBoot = null
                 return@launch
             }
@@ -346,7 +353,10 @@ class ExynosPerfViewModel(
                         lastAppliedPresetId = it.lastAppliedPresetId ?: saved.lastAppliedPresetId) }
                 }
                 val startWrite = controllerMutex.withLock {
-                    if (resetShell) thermalBypassMutex.withLock { backend.resetShell() }
+                    if (resetShell) {
+                        powerStream.closeStream()
+                        thermalBypassMutex.withLock { backend.resetShell() }
+                    }
                     lastWriteSeq.get()
                 }
                 val root = backend.hasRoot()
@@ -606,7 +616,10 @@ class ExynosPerfViewModel(
                 if (prev == null) s else s.copy(
                     governor = if (isPending) prev.governor else s.governor,
                     effectiveMaxKhz = if (isPending) prev.effectiveMaxKhz else s.effectiveMaxKhz,
-                    requestedMaxKhz = if (isPending) prev.requestedMaxKhz else s.requestedMaxKhz,
+                    requestedMaxKhz = if (isPending || snap.clocksUnknown) prev.requestedMaxKhz else s.requestedMaxKhz,
+                    stockMax = if (isPending || snap.clocksUnknown) prev.stockMax else s.stockMax,
+                    idleMaxKhz = if (isPending || snap.clocksUnknown) prev.idleMaxKhz else s.idleMaxKhz,
+                    stockGovernor = s.stockGovernor ?: prev.stockGovernor,
                     bootEnabled = if ("boot-${s.id}" in effectiveBusy) prev.bootEnabled else s.bootEnabled,
                 )
             }
@@ -640,8 +653,13 @@ class ExynosPerfViewModel(
                     governor = if (isPending) prev.governor else s.governor,
                     min = if (isPending) prev.min else s.min,
                     max = if (isPending) prev.max else s.max,
-                    requestedMin = if (isPending) prev.requestedMin else s.requestedMin,
-                    requestedMax = if (isPending) prev.requestedMax else s.requestedMax,
+                    requestedMin = if (isPending || snap.clocksUnknown) prev.requestedMin else s.requestedMin,
+                    requestedMax = if (isPending || snap.clocksUnknown) prev.requestedMax else s.requestedMax,
+                    stockMin = if (isPending || snap.clocksUnknown) prev.stockMin else s.stockMin,
+                    stockMax = if (isPending || snap.clocksUnknown) prev.stockMax else s.stockMax,
+                    idleMin = if (isPending || snap.clocksUnknown) prev.idleMin else s.idleMin,
+                    idleMax = if (isPending || snap.clocksUnknown) prev.idleMax else s.idleMax,
+                    stockGovernor = s.stockGovernor ?: prev.stockGovernor,
                     bootEnabled = if ("boot-gpu" in effectiveBusy) prev.bootEnabled else s.bootEnabled,
                 )
             }
@@ -775,7 +793,13 @@ class ExynosPerfViewModel(
     fun stopMonitoring() {
         monitorJob?.cancel()
         monitorJob = null
+        viewModelScope.launch { powerStream.closeStream() }
         _state.update { it.copy(monitoring = false) }
+    }
+
+    override fun onCleared() {
+        powerStream.shutdown()
+        super.onCleared()
     }
 
     private suspend fun pollOnce() {
@@ -810,17 +834,34 @@ class ExynosPerfViewModel(
         val seq = sampleSeq.incrementAndGet()
         val writeBefore = lastWriteSeq.get()
         val snap = _state.value
-        val (sample, thermal) = backend.readTelemetrySample(
-            gpu = snap.gpu,
-            clusters = snap.clusters,
-            clusterTargets = snap.clusterTargets,
-            gpuTarget = snap.gpuTarget,
-            includeHalThermal = false,
-        )
+        val (sample, thermal, rawPower) = coroutineScope {
+            val powerDeferred = async {
+                if (SharedPowerTelemetry.isServiceActive.value) {
+                    val shared = SharedPowerTelemetry.latestFresh()?.takeIf {
+                        it.battery != null || it.rails != null
+                    }
+                    if (shared != null) {
+                        powerStream.closeStream()
+                        return@async shared
+                    }
+                }
+                powerStream.sample()?.also { fresh ->
+                    SharedPowerTelemetry.publish(fresh, fromService = false)
+                }
+            }
+            val (telemetrySample, thermalSnapshot) = backend.readTelemetrySample(
+                gpu = snap.gpu,
+                clusters = snap.clusters,
+                clusterTargets = snap.clusterTargets,
+                gpuTarget = snap.gpuTarget,
+                includeHalThermal = false,
+            )
+            Triple(telemetrySample, thermalSnapshot, powerDeferred.await())
+        }
         _state.update { cur ->
             val mergedThermal = mergeThermal(cur.thermal, thermal)
             val staleForWrites = lastWriteSeq.get() != writeBefore
-            val mergedSample = if (sample == null || staleForWrites) {
+            val baseSample = if (sample == null || staleForWrites) {
                 cur.sample
             } else if (cur.pendingSyncControls.isEmpty()) {
                 sample
@@ -842,6 +883,18 @@ class ExynosPerfViewModel(
                     gpuEffectiveMax = if (gpuPending) (prev?.gpuEffectiveMax ?: sample.gpuEffectiveMax) else sample.gpuEffectiveMax,
                     gpuLimiter = if (gpuPending) prev?.gpuLimiter else sample.gpuLimiter,
                 )
+            }
+            val attributedPower = backend.attributePower(
+                raw = rawPower?.takeIf { cur.bootId.isBlank() || it.bootId == cur.bootId },
+                sample = baseSample,
+                thermal = mergedThermal,
+                clusters = cur.clusters,
+            )
+            val mergedSample = when {
+                baseSample != null && attributedPower != null -> baseSample.copy(power = attributedPower)
+                baseSample != null -> baseSample
+                attributedPower != null -> PerfTelemetrySample(power = attributedPower)
+                else -> null
             }
             val updatedClusters = if (mergedSample == null) cur.clusters else cur.clusters.map { c ->
                 if (c.id in cur.pendingSyncControls) c else {
@@ -938,9 +991,14 @@ class ExynosPerfViewModel(
         val started = SystemClock.elapsedRealtime()
         if (maxMhz.isNotBlank()) pendingCpuMax[controlKey] = maxMhz
         val finalMax = pendingCpuMax[controlKey].orEmpty()
-        val rawMax = perfRawFrequency(finalMax)
+        val release = finalMax == STOCK_CLOCK
+        val rawMax = if (release) null else perfRawFrequency(finalMax)
         val ticket = pending.stage(_state.value, controlKey, governor, finalMax)
-        val requested = if (finalMax.isBlank()) appString(R.string.value_keep) else appString(R.string.freq_mhz_value, finalMax)
+        val requested = when {
+            finalMax.isBlank() -> appString(R.string.value_keep)
+            release -> finalMax
+            else -> appString(R.string.freq_mhz_value, finalMax)
+        }
         AppLog.write(getApplication(), appString(R.string.log_cpu_request, controlKey, requested, governor))
         val gen = nextControlGen(controlKey)
         coalesceJobs.remove(controlKey)?.cancel()
@@ -948,7 +1006,8 @@ class ExynosPerfViewModel(
 
         val debounceMs = if (maxMhz.isNotBlank() && governor == cluster.governor) 110L else 0L
         _state.update { cur ->
-            val targetMax = rawMax ?: cur.clusterTargets[controlKey]?.maxKhz ?: cluster.requestedMaxKhz ?: cluster.effectiveMaxKhz
+            val targetMax = if (release) cluster.maxKhz
+            else rawMax ?: cur.clusterTargets[controlKey]?.maxKhz ?: cluster.requestedMaxKhz ?: cluster.effectiveMaxKhz
             val nextTargets = cur.clusterTargets + (
                 controlKey to ClusterTargetMemory(
                     governor = governor,
@@ -965,7 +1024,9 @@ class ExynosPerfViewModel(
                         c.copy(
                             governor = governor,
                             effectiveMaxKhz = rawMax ?: c.effectiveMaxKhz,
-                            requestedMaxKhz = rawMax ?: c.requestedMaxKhz,
+                            requestedMaxKhz = if (release) c.maxKhz else rawMax ?: c.requestedMaxKhz,
+                            stockMax = release || (rawMax == null && c.stockMax),
+                            idleMaxKhz = c.idleMaxKhz.takeIf { finalMax.isBlank() },
                         )
                     } else c
                 },
@@ -996,7 +1057,9 @@ class ExynosPerfViewModel(
                     val refreshedCluster = refreshed.clusters.firstOrNull { it.id == controlKey } ?: cluster
                     result = backend.applyCpuPolicy(refreshed, refreshedCluster, governor, finalMax, ticket.id)
                 }
-                val sync = backend.readClockSyncState(confirmed.module.active, _state.value.clusterTargets, _state.value.gpuTarget)
+                val sync = backend.readClockSyncState(
+                    confirmed.module.active, _state.value.clusterTargets, _state.value.gpuTarget, confirmed.bootId,
+                )
                 val snap = if (sync?.clusters?.none { it.id == controlKey } != false) readControllerState() else null
                 if (controlGen[controlKey] != gen) {
                     if (snap != null) applySnapshot(snap) else if (sync != null) applyClockSync(sync, "")
@@ -1005,8 +1068,8 @@ class ExynosPerfViewModel(
                 pendingCpuMax.remove(controlKey)
                 if (result.ok && confirmed.module.active) {
                     val saved = (snap?.clusters ?: sync?.clusters)?.firstOrNull { it.id == controlKey }
-                    if (saved == null || !saved.saved || saved.governor != governor ||
-                        (rawMax != null && saved.requestedMaxKhz != rawMax)) {
+                    if (saved == null || !saved.saved || saved.governor != governor || (release && !saved.stockMax) ||
+                        (rawMax != null && (saved.stockMax || saved.requestedMaxKhz != rawMax))) {
                         result = ActionResult.error(appString(R.string.cpu_save_mismatch, cluster.displayTitle))
                     }
                 }
@@ -1061,10 +1124,12 @@ class ExynosPerfViewModel(
         AppLog.write(getApplication(), appString(R.string.log_gpu_requested, finalMinArg.ifBlank { appString(R.string.value_keep) }, finalMaxArg.ifBlank { appString(R.string.value_keep) }))
         _state.update { cur ->
             val prevTarget = cur.gpuTarget
+            val stockMin = if (finalMinArg == STOCK_CLOCK) gpu.frequencies.minOrNull() else null
+            val stockMax = if (finalMaxArg == STOCK_CLOCK) gpu.frequencies.maxOrNull() else null
             val nextTarget = GpuTargetMemory(
                 governor = governor,
-                min = rawMin ?: prevTarget?.min ?: cur.gpu?.requestedMin ?: gpu.min,
-                max = rawMax ?: prevTarget?.max ?: cur.gpu?.requestedMax ?: gpu.max,
+                min = rawMin ?: stockMin ?: prevTarget?.min ?: cur.gpu?.requestedMin ?: gpu.min,
+                max = rawMax ?: stockMax ?: prevTarget?.max ?: cur.gpu?.requestedMax ?: gpu.max,
                 pendingSync = true,
             )
             val nextSample = cur.sample?.let { smp ->
@@ -1078,8 +1143,12 @@ class ExynosPerfViewModel(
                     governor = governor,
                     min = rawMin ?: cur.gpu.min,
                     max = rawMax ?: cur.gpu.max,
-                    requestedMin = rawMin ?: cur.gpu.requestedMin,
-                    requestedMax = rawMax ?: cur.gpu.requestedMax,
+                    requestedMin = rawMin ?: stockMin ?: cur.gpu.requestedMin,
+                    requestedMax = rawMax ?: stockMax ?: cur.gpu.requestedMax,
+                    stockMin = finalMinArg == STOCK_CLOCK || (finalMinArg.isBlank() && cur.gpu.stockMin),
+                    stockMax = finalMaxArg == STOCK_CLOCK || (finalMaxArg.isBlank() && cur.gpu.stockMax),
+                    idleMin = cur.gpu.idleMin.takeIf { finalMinArg.isBlank() },
+                    idleMax = cur.gpu.idleMax.takeIf { finalMaxArg.isBlank() },
                 ),
                 gpuTarget = nextTarget,
                 sample = nextSample,
@@ -1113,6 +1182,7 @@ class ExynosPerfViewModel(
                     moduleActive = _state.value.module.active,
                     clusterTargets = _state.value.clusterTargets,
                     gpuTarget = _state.value.gpuTarget,
+                    bootId = confirmed.bootId,
                 )
                 if (controlGen[controlKey] != gen) {
                     if (sync != null) applyClockSync(sync, "")
@@ -1124,8 +1194,10 @@ class ExynosPerfViewModel(
                     val saved = sync?.gpu
                     val wantedMin = perfRawFrequency(finalMinArg, gpu.hzMultiplier)
                     val wantedMax = perfRawFrequency(finalMaxArg, gpu.hzMultiplier)
-                    if (saved == null || (wantedMin != null && saved.requestedMin != wantedMin) ||
-                        (wantedMax != null && saved.requestedMax != wantedMax)) {
+                    if (saved == null || (finalMinArg == STOCK_CLOCK && !saved.stockMin) ||
+                        (finalMaxArg == STOCK_CLOCK && !saved.stockMax) ||
+                        (wantedMin != null && (saved.stockMin || saved.requestedMin != wantedMin)) ||
+                        (wantedMax != null && (saved.stockMax || saved.requestedMax != wantedMax))) {
                         result = ActionResult.error(appString(R.string.gpu_save_mismatch))
                     }
                 }
@@ -2133,7 +2205,8 @@ class ExynosPerfViewModel(
         val message = if (started != null && dispatched != null) {
             appString(R.string.log_control_timing, label, outcome, SystemClock.elapsedRealtime() - started, dispatched - started)
         } else appString(R.string.log_control_result, label, outcome)
-        AppLog.write(getApplication(), message)
+        val reason = if (result.ok || result.requiresModule) "" else " ${result.message}"
+        AppLog.write(getApplication(), message + reason)
     }
 
     private fun scheduleFeedbackAutoDismiss(controlKey: String, feedback: ControlFeedback) {

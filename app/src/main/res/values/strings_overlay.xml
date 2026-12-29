@@ -1,0 +1,149 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en-US">
+    <!-- Floating Overlay & Live Notification -->
+    <string name="settings_overlay_section_title">Monitoring &amp; overlay</string>
+    <string name="settings_overlay_entry_title">Floating overlay &amp; live notification</string>
+    <string name="settings_overlay_entry_desc">Live battery watts, SoC rails, clocks and thermals over apps or in the status bar.</string>
+    <string name="settings_overlay_status_off">Off</string>
+    <string name="settings_overlay_status_overlay">Overlay · %1$s</string>
+    <string name="settings_overlay_status_notification">Notification · %1$s</string>
+    <string name="settings_overlay_status_both">Overlay + Notification</string>
+
+    <string name="overlay_settings_title">Floating overlay &amp; notification</string>
+    <string name="overlay_cd_back">Back</string>
+
+    <!-- Live Preview -->
+    <string name="overlay_preview_title">Live preview</string>
+    <string name="overlay_preview_source_live">Live telemetry</string>
+    <string name="overlay_preview_source_sample">Sample telemetry</string>
+    <string name="overlay_preview_backdrop_dark">Dark backdrop</string>
+    <string name="overlay_preview_backdrop_light">Light backdrop</string>
+    <string name="overlay_preview_empty">Select at least one metric to display.</string>
+    <string name="overlay_preview_notification_header">Notification preview</string>
+    <string name="overlay_preview_live_chip_label">Status-bar chip: %1$s</string>
+
+    <!-- Permissions -->
+    <string name="overlay_perm_draw_title">Overlay permission required</string>
+    <string name="overlay_perm_draw_body">Allow Tweaks to draw over other apps to display the floating telemetry HUD.</string>
+    <string name="overlay_perm_draw_action">Grant overlay access</string>
+    <string name="overlay_perm_notif_title">Notification permission required</string>
+    <string name="overlay_perm_notif_body">Allow notifications so live telemetry and its foreground service can stay visible.</string>
+    <string name="overlay_perm_notif_action">Grant notifications</string>
+    <string name="overlay_perm_promoted_title">Live Updates permission</string>
+    <string name="overlay_perm_promoted_body">Allow Live Updates so Android 16 can promote telemetry into a status-bar chip. Otherwise a standard ongoing notification is shown.</string>
+    <string name="overlay_perm_promoted_action">Allow Live Updates</string>
+
+    <!-- Master Toggles -->
+    <string name="overlay_master_title">Live telemetry outputs</string>
+    <string name="overlay_toggle_title">Floating overlay</string>
+    <string name="overlay_toggle_desc">Opt-in floating HUD drawn over other apps. Off by default.</string>
+    <string name="overlay_notif_mode_title">Live notification</string>
+    <string name="overlay_notif_mode_desc">Opt-in ongoing telemetry in the shade or Android 16 status-bar chip.</string>
+    <string name="overlay_notif_style_off">Off</string>
+    <string name="overlay_notif_style_standard">Standard ongoing</string>
+    <string name="overlay_notif_style_live_chip">Live chip (Android 16)</string>
+    <string name="overlay_notif_style_live_chip_short">Live chip</string>
+
+    <!-- Layout Style & Metrics -->
+    <string name="overlay_style_section_title">Overlay style &amp; metrics</string>
+    <string name="overlay_layout_label">Layout style</string>
+    <string name="overlay_layout_compact_pill">Compact pill</string>
+    <string name="overlay_layout_single_line_bar">Single-line bar</string>
+    <string name="overlay_layout_multi_row_hud">Multi-row HUD</string>
+    <string name="overlay_layout_metric_grid">Metric grid</string>
+
+    <string name="overlay_metric_group_power">Power</string>
+    <string name="overlay_metric_group_clocks">Clocks &amp; load</string>
+    <string name="overlay_metric_group_thermals">Thermals</string>
+
+    <string name="overlay_metric_battery_power">Battery W</string>
+    <string name="overlay_metric_battery_details">Battery V/mA/%</string>
+    <string name="overlay_metric_soc_total_power">SoC W</string>
+    <string name="overlay_metric_cluster_little_power">LITTLE W</string>
+    <string name="overlay_metric_cluster_mid_power">Mid ~W</string>
+    <string name="overlay_metric_cluster_prime_power">Prime ~W</string>
+    <string name="overlay_metric_gpu_power">GPU W</string>
+    <string name="overlay_metric_cpu_freqs">CPU freqs</string>
+    <string name="overlay_metric_gpu_freq">GPU freq</string>
+    <string name="overlay_metric_cpu_usage">CPU load %</string>
+    <string name="overlay_metric_temps_cpu_gpu">CPU &amp; GPU °C</string>
+    <string name="overlay_metric_temp_battery_skin">Battery &amp; Skin °C</string>
+
+    <string name="overlay_probe_efficiency_hint">Only checked metric groups are polled in the native C probe (%1$d of %2$d probe sections active) for zero wasted sysfs reads. Mid ~W and Prime ~W are EMS-attributed from the shared Exynos 2200 rail.</string>
+
+    <!-- Status-bar Live Chip -->
+    <string name="overlay_chip_group_title">Status-bar live chip</string>
+    <string name="overlay_chip_group_summary">%1$s · %2$d metrics</string>
+    <string name="overlay_chip_size_label">Chip width</string>
+    <string name="overlay_chip_size_compact">Compact (≤14)</string>
+    <string name="overlay_chip_size_standard">Standard (≤26)</string>
+    <string name="overlay_chip_size_marquee">Marquee (≤48)</string>
+    <string name="overlay_chip_size_hint">One UI 8+ status-bar Live Chips automatically marquee longer text, so Standard or Marquee lets you fit watts, cluster rails, clocks and temps together.</string>
+    <string name="overlay_chip_metrics_label">Shown in status-bar live chip</string>
+
+    <!-- Notification Metrics & Cadence -->
+    <string name="overlay_notif_group_title">Notification shade &amp; cadence</string>
+    <string name="overlay_notif_group_summary">%1$d metrics · min %2$s</string>
+    <string name="overlay_notif_metrics_label">Shown in notification shade</string>
+    <string name="overlay_notif_cadence_label">Minimum update interval</string>
+    <string name="overlay_notif_cadence_hint">Updates only post when formatted text changes, throttled to this minimum interval.</string>
+
+    <!-- Appearance -->
+    <string name="overlay_appearance_group_title">Appearance</string>
+    <string name="overlay_appearance_group_summary">%1$s · %2$d%% opacity · %3$d%% text</string>
+    <string name="overlay_surface_theme_label">Surface theme</string>
+    <string name="overlay_surface_auto">Auto</string>
+    <string name="overlay_surface_dark">Dark</string>
+    <string name="overlay_surface_light">Light</string>
+    <string name="overlay_surface_transparent">Transparent</string>
+    <string name="overlay_text_color_label">Text color</string>
+    <string name="overlay_text_color_auto">Auto</string>
+    <string name="overlay_text_color_white">White</string>
+    <string name="overlay_text_color_black">Black</string>
+    <string name="overlay_text_color_accent">Accent</string>
+    <string name="overlay_opacity_label">Background opacity</string>
+    <string name="overlay_text_scale_label">Text scale</string>
+    <string name="overlay_percent_value">%1$d%%</string>
+    <string name="overlay_text_shadow_title">Text shadow</string>
+    <string name="overlay_text_shadow_desc">Adds subtle contrast shadow behind metric labels.</string>
+    <string name="overlay_blur_title">Background blur</string>
+    <string name="overlay_blur_desc">Opt-in Android 12+ pill blur. Leave off to keep zero-GPU software layer rendering.</string>
+
+    <!-- Placement & Touch -->
+    <string name="overlay_placement_group_title">Placement &amp; touch</string>
+    <string name="overlay_placement_summary_passthrough">Touch pass-through</string>
+    <string name="overlay_placement_summary_interactive">Interactive drag</string>
+    <string name="overlay_placement_summary_locked">Interactive · locked</string>
+    <string name="overlay_touch_interactive_title">Interactive drag &amp; tap</string>
+    <string name="overlay_touch_passthrough_desc">Pass-through is enabled by default so touches reach apps, browsers and dialogs underneath.</string>
+    <string name="overlay_touch_warning_body">Android 12+ touch warning: enabling interactive mode can cause Chrome, banking apps and system permission dialogs to block touches while the overlay is visible. Turn off to restore pass-through.</string>
+    <string name="overlay_lock_position_title">Lock position</string>
+    <string name="overlay_lock_position_desc">Prevents accidental dragging while interactive mode is on.</string>
+    <string name="overlay_nudge_label">Fine-tune position</string>
+    <string name="overlay_nudge_coords">Portrait (%1$d, %2$d) · Landscape (%3$d, %4$d)</string>
+    <string name="overlay_cd_nudge_up">Nudge up</string>
+    <string name="overlay_cd_nudge_down">Nudge down</string>
+    <string name="overlay_cd_nudge_left">Nudge left</string>
+    <string name="overlay_cd_nudge_right">Nudge right</string>
+    <string name="overlay_reset_position">Reset position</string>
+
+    <!-- Efficiency & Polling -->
+    <string name="overlay_efficiency_group_title">Efficiency &amp; polling</string>
+    <string name="overlay_efficiency_summary_pause">%1$s · pause on screen off</string>
+    <string name="overlay_efficiency_summary_always">%1$s · keep running</string>
+    <string name="overlay_poll_cadence_label">Native C poll cadence</string>
+    <string name="overlay_poll_cadence_hint">Single retained-FD C read per tick. Shorter intervals increase wakeups.</string>
+    <string name="overlay_pause_screen_off_title">Pause when screen off or locked</string>
+    <string name="overlay_pause_screen_off_desc">Stops polling and closes the native probe while the display is off or locked.</string>
+    <string name="overlay_oled_shift_title">OLED pixel shift</string>
+    <string name="overlay_oled_shift_desc">Opt-in 1–2 px periodic shift to reduce burn-in during long sessions.</string>
+    <string name="overlay_diag_title">Zero-overhead stall diagnostics</string>
+    <string name="overlay_diag_summary">Ticks %1$d · probe %2$d/%3$d ms · stalls %4$d · timeouts %5$d · restarts %6$d · backoff %7$dx</string>
+    <string name="overlay_diag_clean">No stalls or stream timeouts recorded this session.</string>
+
+    <!-- Cadence Chips -->
+    <string name="overlay_cadence_500ms">500 ms</string>
+    <string name="overlay_cadence_1s">1 s</string>
+    <string name="overlay_cadence_2s">2 s</string>
+    <string name="overlay_cadence_3s">3 s</string>
+    <string name="overlay_cadence_5s">5 s</string>
+</resources>

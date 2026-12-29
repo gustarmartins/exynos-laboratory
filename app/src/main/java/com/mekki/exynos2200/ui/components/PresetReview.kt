@@ -56,6 +56,7 @@ import com.mekki.exynos2200.perf.PresetChangeRow
 import com.mekki.exynos2200.perf.PresetDiff
 import com.mekki.exynos2200.perf.PresetOutcome
 import com.mekki.exynos2200.perf.PresetSteps
+import com.mekki.exynos2200.perf.STOCK_CLOCK
 import com.mekki.exynos2200.perf.SamsungProcessingLevel
 import com.mekki.exynos2200.ui.theme.LocalExynosColors
 
@@ -121,9 +122,15 @@ internal fun presetRowValue(row: PresetChangeRow, state: ExynosPerfUiState, targ
             val min = pick("gpu.min")
             val max = pick("gpu.max")
             when {
+                min == STOCK_CLOCK && max == STOCK_CLOCK -> stringResource(R.string.clock_stock)
+                min != null && max != null && STOCK_CLOCK in listOf(min, max) -> stringResource(
+                    R.string.preset_value_range_mixed,
+                    presetSettingValue(state, "gpu.min", min),
+                    presetSettingValue(state, "gpu.max", max),
+                )
                 min != null && max != null -> stringResource(R.string.preset_value_range, min, max)
-                max != null -> stringResource(R.string.freq_mhz_value, max)
-                min != null -> stringResource(R.string.freq_mhz_value, min)
+                max != null -> presetSettingValue(state, "gpu.max", max)
+                min != null -> presetSettingValue(state, "gpu.min", min)
                 else -> unknown
             }
         }

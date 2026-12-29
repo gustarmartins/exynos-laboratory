@@ -1,5 +1,6 @@
 package com.mekki.exynos2200.perf
 
+import com.mekki.exynos2200.BuildConfig
 import com.mekki.exynos2200.appString
 import com.mekki.exynos2200.R
 import androidx.annotation.StringRes
@@ -41,6 +42,18 @@ internal fun perfFrequencyArgument(mhzText: String, hzMultiplier: Long = 1000L):
     return raw.toString()
 }
 
+/** Clock value meaning "no limit from Tweaks". Used by the controls, saved edits and presets. */
+const val STOCK_CLOCK = "stock"
+
+/** The kernel's own "no limit" CPU maximum. */
+internal const val NO_CPU_LIMIT_KHZ = 2_147_483_647L
+
+/**
+ * The step a limit really allows. Samsung's heat control asks for "maximum minus 1 kHz", which the
+ * kernel rounds down to the next step.
+ */
+internal fun List<Long>.stepUnder(limit: Long): Long = filter { it in 1..limit }.maxOrNull() ?: limit
+
 enum class PriorityResource(val wireName: String, val controlKey: String, @StringRes private val labelRes: Int) {
     GPU("gpu", "gpu-priority", R.string.priority_gpu_title),
     CPU_UFC("cpu_ufc", "cpu-priority", R.string.priority_cpu_label),
@@ -77,9 +90,14 @@ data class ModuleStatus(
     val enabled: Boolean = false,
     val pendingReboot: Boolean = false,
     val version: String? = null,
+    val versionCode: Int? = null,
     val ctlPath: String = "/data/adb/modules/exynos2200_perf/system/bin/exynos2200-perfctl",
 ) {
     val active: Boolean get() = installed && enabled
+
+    /** The app bundles a newer module and it is not staged yet. */
+    val outdated: Boolean
+        get() = active && !pendingReboot && versionCode != null && versionCode < BuildConfig.MODULE_VERSION_CODE
 }
 
 enum class ThrottleSeverity {
@@ -166,6 +184,13 @@ data class PerfCluster(
     val bootEnabled: Boolean = false,
     val cflmWaltGuarded: Boolean = false,
     val activeLimiter: ThrottleLimiter? = null,
+    /** Tweaks holds no maximum. [requestedMaxKhz] is then the top clock. */
+    val stockMax: Boolean = false,
+    /** Maximum saved before the last restart that was not applied since. */
+    val idleMaxKhz: Long? = null,
+    val stockGovernor: String? = null,
+    /** Value that removes the maximum on this kernel. */
+    val releaseMaxKhz: Long = NO_CPU_LIMIT_KHZ,
 ) {
     val displayTitle: String
         get() {
@@ -179,10 +204,32 @@ data class PerfCluster(
             return if (formatted.isNotEmpty()) appString(R.string.cluster_title, role, formatted) else id
         }
 
-    /** "System defaults" saves 2147483647, the kernel's "no limit" value. Show the top clock instead. */
-    fun savedMaxOrRequested(savedMaxKhz: Long?): Long? =
-        (savedMaxKhz ?: requestedMaxKhz)?.let { if (maxKhz > 0L) it.coerceAtMost(maxKhz) else it }
+    /** Adds what the controller saved to a live reading. [directKhz] is a limit set without the module. */
+    internal fun withSaved(saved: SavedPolicy, directKhz: Long? = null, vendorGovernor: String? = null, kernelGovernor: String? = null): PerfCluster {
+        val limit = saved.maxKhz?.takeIf { it < releaseMaxKhz }
+        val held = if (saved.inForce) limit else directKhz
+        return copy(
+            saved = saved.governor != null,
+            bootEnabled = saved.atBoot,
+            stockMax = held == null,
+            requestedMaxKhz = held?.let { if (maxKhz > 0L) it.coerceAtMost(maxKhz) else it }
+                ?: requestedMaxKhz ?: maxKhz.takeIf { it > 0L },
+            idleMaxKhz = limit.takeUnless { saved.inForce },
+            stockGovernor = PerfGovernorGuard.stockGovernor(governors, vendorGovernor, kernelGovernor, saved.firstGovernor),
+        )
+    }
 }
+
+/** Saved clocks of one CPU cluster. */
+internal data class SavedPolicy(
+    val governor: String? = null,
+    val maxKhz: Long? = null,
+    /** Applied since the last full restart. */
+    val inForce: Boolean = false,
+    /** Governor seen before the first change of this boot. */
+    val firstGovernor: String? = null,
+    val atBoot: Boolean = false,
+)
 
 data class PerfGpuControl(
     val kind: String,
@@ -203,8 +250,34 @@ data class PerfGpuControl(
     val siopMax: Long? = null,
     val pmQosMax: Long? = null,
     val activeLimiter: ThrottleLimiter? = null,
+    /** Tweaks holds no minimum or maximum. [requestedMin] and [requestedMax] are then the table's ends. */
+    val stockMin: Boolean = false,
+    val stockMax: Boolean = false,
+    /** Saved before the last restart and not applied since. */
+    val idleMin: Long? = null,
+    val idleMax: Long? = null,
+    val stockGovernor: String? = null,
 ) {
     val isExynosSgpu: Boolean get() = kind == "sgpu"
+
+    /** Adds what the controller saved to a live reading. [direct] holds limits set without the module. */
+    internal fun withSaved(governor: String?, min: Long?, max: Long?, inForce: Boolean, atBoot: Boolean, direct: Map<String, Long> = emptyMap()): PerfGpuControl {
+        val savedMin = min?.takeIf { it > 0L }
+        val savedMax = max?.takeIf { it > 0L }
+        val heldMin = if (inForce) savedMin else direct[DirectClocks.GPU_MIN]
+        val heldMax = if (inForce) savedMax else direct[DirectClocks.GPU_MAX]
+        return copy(
+            saved = governor != null,
+            bootEnabled = atBoot,
+            stockMin = heldMin == null,
+            stockMax = heldMax == null,
+            requestedMin = heldMin ?: frequencies.minOrNull(),
+            requestedMax = heldMax ?: frequencies.maxOrNull(),
+            idleMin = savedMin.takeUnless { inForce },
+            idleMax = savedMax.takeUnless { inForce },
+            stockGovernor = PerfGovernorGuard.stockGpuGovernor(governors),
+        )
+    }
 }
 
 data class PriorityLaneState(
@@ -368,6 +441,7 @@ data class PerfTelemetrySample(
     val panelRateHz: Int? = null,
     val samsungGpuMin: Long? = null,
     val devfreqGpuMin: Long? = null,
+    val power: PowerTelemetrySnapshot? = null,
 )
 
 data class ControlFeedback(

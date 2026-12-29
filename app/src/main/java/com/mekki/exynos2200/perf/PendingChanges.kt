@@ -138,9 +138,11 @@ internal fun PendingChanges.Change.plan(state: ExynosPerfUiState): PendingPlan {
         cluster != null && args.size == 2 -> {
             val (gov, max) = args
             val raw = perfRawFrequency(max)
-            if (gov !in cluster.governors || (max.isNotEmpty() && raw !in cluster.frequenciesKhz)) return PendingPlan.Discard
+            val release = max == STOCK_CLOCK
+            if (gov !in cluster.governors || (max.isNotEmpty() && !release && raw !in cluster.frequenciesKhz)) return PendingPlan.Discard
             val saved = cluster.requestedMaxKhz ?: cluster.effectiveMaxKhz.takeUnless { module }
-            if ((!module || cluster.saved) && gov == cluster.governor && (raw == null || raw == saved)) return PendingPlan.Done
+            val maxDone = if (release) cluster.stockMax else raw == null || (raw == saved && !cluster.stockMax)
+            if ((!module || cluster.saved) && gov == cluster.governor && maxDone) return PendingPlan.Done
             return PendingPlan.Send { applyCpuPolicy(cluster, gov, max) }
         }
         key == "gpu" && args.size == 3 -> {
@@ -148,11 +150,15 @@ internal fun PendingChanges.Change.plan(state: ExynosPerfUiState): PendingPlan {
             val (gov, min, max) = args
             val lower = perfRawFrequency(min, gpu.hzMultiplier)
             val upper = perfRawFrequency(max, gpu.hzMultiplier)
-            if (gov !in gpu.governors || (min.isNotEmpty() && lower !in gpu.frequencies) ||
-                (max.isNotEmpty() && upper !in gpu.frequencies)) return PendingPlan.Discard
-            if ((!module || gpu.saved) && gov == gpu.governor &&
-                (lower == null || lower == (if (module) gpu.requestedMin else gpu.min)) &&
-                (upper == null || upper == (if (module) gpu.requestedMax else gpu.max))) return PendingPlan.Done
+            val releaseMin = min == STOCK_CLOCK
+            val releaseMax = max == STOCK_CLOCK
+            if (gov !in gpu.governors || (min.isNotEmpty() && !releaseMin && lower !in gpu.frequencies) ||
+                (max.isNotEmpty() && !releaseMax && upper !in gpu.frequencies)) return PendingPlan.Discard
+            val minDone = if (releaseMin) gpu.stockMin
+            else lower == null || (!gpu.stockMin && lower == (if (module) gpu.requestedMin else gpu.min))
+            val maxDone = if (releaseMax) gpu.stockMax
+            else upper == null || (!gpu.stockMax && upper == (if (module) gpu.requestedMax else gpu.max))
+            if ((!module || gpu.saved) && gov == gpu.governor && minDone && maxDone) return PendingPlan.Done
             return PendingPlan.Send { applyGpuPolicy(gpu, gov, min, max) }
         }
         resource != null && module && args.size == 2 -> {

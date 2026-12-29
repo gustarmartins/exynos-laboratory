@@ -68,6 +68,7 @@
     <string name="ctl_live_values_changed_but_the_saved_cpu_policy">Live values changed, but the saved CPU policy could not be recorded.</string>
     <string name="ctl_could_not_hold_the_selected_cluster_clock_ceiling">Could not hold the selected cluster clock ceiling.</string>
     <string name="ctl_cluster_ceiling_applied_and_verified">Cluster ceiling applied and verified.</string>
+    <string name="ctl_clock_limit_removed">Clock limit removed.</string>
     <string name="ctl_gpu_controls_changed_before_any_hardware_write_refresh">GPU controls changed before any hardware write. Refresh and review.</string>
     <string name="ctl_live_values_changed_but_the_saved_gpu_policy">Live values changed, but the saved GPU policy could not be recorded.</string>
     <string name="ctl_root_access_is_required">Root access is required.</string>

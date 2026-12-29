@@ -192,6 +192,22 @@ echo 'PASS pending recovery replies report verifying, retiring, busy and confirm
     lanes with-current "$old" > "$MANAGED"
     frequency_recovery_validate frequency-recover "$w"
 
+    # A lane turned off under a worker that already exited. Only its cleanup proof lets it pass.
+    retired() {
+        lanes with-current "$cur" "$1" > "$MANAGED"
+        mkdir -p "$STATE_DIR/little-sessions/$ls"
+        for f in owner cleanup; do
+            printf 'schema=2\nresource=little_headroom\nboot=%s\nworker_session=%s\nsession=%s\npid=9\nbirth=8\nphase=STOPPED\nstatus=OFF\nown_present=%s\nobserved_ms=5\n' \
+                "$cur" "$oldw" "$ls" "$2" > "$STATE_DIR/little-sessions/$ls/$f.v1"
+        done
+    }
+    retired 0 0; frequency_recovery_validate frequency-recover "$w"
+    retired 0 1; if frequency_recovery_validate frequency-recover "$w"; then echo 'FAIL live request accepted'; exit 1; fi
+    retired 1 0; if frequency_recovery_validate frequency-recover "$w"; then echo 'FAIL lane left on accepted'; exit 1; fi
+    retired 0 0; rm "$STATE_DIR/little-sessions/$ls/cleanup.v1"
+    if frequency_recovery_validate frequency-recover "$w"; then echo 'FAIL missing proof accepted'; exit 1; fi
+    rm -r "$STATE_DIR/little-sessions"
+
     # A malformed lane is refused, not skipped.
     lanes with-current not-a-boot > "$MANAGED"
     if frequency_recovery_validate frequency-recover "$w"; then exit 1; fi
@@ -227,3 +243,20 @@ echo 'PASS pending recovery replies report verifying, retiring, busy and confirm
     [ "$(cat "$STATE_DIR/receipt")" = APPLIED ]
 )
 echo 'PASS an earlier-boot lane neither blocks recovery nor is rewritten by it'
+echo 'PASS a lane turned off under an earlier worker blocks recovery only without proof that its request is gone'
+
+# "Activate now" deletes its folder while the handoff still runs in it.
+(
+    mkdir -p "$state/stub" "$state/gone" "$state/mod/system/bin" "$state/mod/system/framework"
+    cp "$scripts/exynos2200-frequency-java" "$state/mod/system/bin/"
+    : > "$state/mod/system/framework/exynos2200-perf-worker.jar"
+    printf '#!/bin/sh\necho 0\n' > "$state/stub/id"
+    printf '#!/bin/sh\necho mnt\n' > "$state/stub/readlink"
+    printf '#!/bin/sh\necho u:r:ksu:s0\n' > "$state/stub/cat"
+    printf '#!/bin/sh\n/bin/pwd -P\n' > "$state/stub/app_process"
+    chmod +x "$state/stub/"*
+    cd "$state/gone"; rmdir "$state/gone"
+    out=$(PATH=$state/stub:$PATH sh "$state/mod/system/bin/exynos2200-frequency-java" com.mekki.exynos2200.worker.ManagedFrequencyPriorityWorker recover-all 2>/dev/null) || out="failed: $out"
+    [ "$out" = / ] || { echo "FAIL helper started in a deleted folder ($out)"; exit 1; }
+)
+echo 'PASS the priority helper starts even after its working folder was deleted'

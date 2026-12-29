@@ -22,6 +22,8 @@ esac
 jar=${0%/*}/../framework/exynos2200-perf-worker.jar
 [ -f "$jar" ] && [ ! -L "$jar" ] || exit 65
 export CLASSPATH="$jar"
+# ART crashes at startup when its working directory was deleted, as after "Activate now".
+case "$jar" in /*) cd / ;; esac
 context=$(cat /proc/self/attr/current) || exit 65
 case "$context" in
     u:r:kernel:s0)
