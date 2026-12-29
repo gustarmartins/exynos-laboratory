@@ -139,11 +139,15 @@ class GosBridgeTest {
         // Downscaled/capped games come before Alpha Clean even alphabetically.
         assertEquals("Genshin Impact", games[0].appLabel)
         assertTrue(games[0].isDownscaled)
+        assertTrue(games[0].isGosForcedDownscale)
+        assertFalse(games[0].isUserCustomDownscale)
         assertFalse(games[0].isFpsCapped)
         assertEquals(61.48f, games[0].effectiveDssPercent, 0.01f)
 
         assertEquals("osu!lazer", games[1].appLabel)
         assertTrue(games[1].isDownscaled)
+        assertFalse(games[1].isGosForcedDownscale)
+        assertTrue(games[1].isUserCustomDownscale)
         assertTrue(games[1].isFpsCapped)
         assertEquals(20f, games[1].effectiveFpsCap, 0.01f)
         assertEquals(GosSiopMode.BALANCED, games[1].customSiopMode)

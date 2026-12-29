@@ -2,8 +2,11 @@ package com.mekki.exynos2200.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -230,7 +236,11 @@ internal fun GosTabContent(
 
         // 4. Collapsible Feature Flags Drawer
         gos.global?.featureFlags?.takeIf { it.isNotEmpty() }?.let { flags ->
-            GosFeatureFlagsCard(flags = flags)
+            GosFeatureFlagsCard(
+                flags = flags,
+                busy = anyGosBusy,
+                onToggleFlag = vm::toggleGosFeatureFlag,
+            )
         }
     }
 }
@@ -466,15 +476,24 @@ private fun GosGameRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GosBadge(
-                    text = stringResource(R.string.gos_game_res_badge, dssLabel),
-                    container = if (game.isDownscaled) {
-                        colors.warning.copy(alpha = 0.18f)
-                    } else {
-                        colors.success.copy(alpha = 0.14f)
-                    },
-                    content = if (game.isDownscaled) colors.warning else colors.success,
-                )
+                val (resText, resBg, resFg) = when {
+                    game.isGosForcedDownscale -> Triple(
+                        stringResource(R.string.gos_game_res_gos_badge, dssLabel),
+                        colors.warning.copy(alpha = 0.18f),
+                        colors.warning,
+                    )
+                    game.isUserCustomDownscale -> Triple(
+                        stringResource(R.string.gos_game_res_custom_badge, dssLabel),
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    else -> Triple(
+                        stringResource(R.string.gos_game_res_badge, dssLabel),
+                        colors.success.copy(alpha = 0.14f),
+                        colors.success,
+                    )
+                }
+                GosBadge(text = resText, container = resBg, content = resFg)
                 if (game.isFpsCapped) {
                     GosBadge(
                         text = stringResource(R.string.gos_game_fps_badge, game.effectiveFpsCap.roundToInt()),
@@ -505,8 +524,8 @@ private fun GosGameRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
                         selected = game.resolutionUsingPkgValue && game.customDss >= 99.5f,
@@ -514,7 +533,7 @@ private fun GosGameRow(
                         enabled = !busy,
                         label = { Text(stringResource(R.string.gos_game_res_native)) },
                     )
-                    listOf(85f, 75f).forEach { pct ->
+                    listOf(85f, 80f, 75f).forEach { pct ->
                         FilterChip(
                             selected = game.resolutionUsingPkgValue && kotlin.math.abs(game.customDss - pct) < 1f,
                             onClick = { onSetResolution(pct) },
@@ -537,8 +556,8 @@ private fun GosGameRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(120f, 90f, 60f).forEach { fps ->
                         FilterChip(
@@ -563,8 +582,8 @@ private fun GosGameRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
                         selected = !game.siopUsingPkgValue,
@@ -586,26 +605,41 @@ private fun GosGameRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun GosFeatureFlagsCard(flags: Map<String, GosFeatureFlag>) {
+private fun GosFeatureFlagsCard(
+    flags: Map<String, GosFeatureFlag>,
+    busy: Boolean,
+    onToggleFlag: (GosFeatureFlag) -> Unit,
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var inspectedName by rememberSaveable { mutableStateOf<String?>(null) }
     val colors = LocalExynosColors.current
+    val haptics = LocalHapticFeedback.current
     val ordered = flags.values.sortedBy { it.name }
+    val inspected = inspectedName?.let { flags[it] }
 
     GosSurfaceCard {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = !expanded },
+                .clickable { expanded = !expanded }
+                .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.gos_flags_title, ordered.size),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.gos_flags_title, ordered.size),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.gos_flags_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Icon(
                 imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                 contentDescription = null,
@@ -613,27 +647,177 @@ private fun GosFeatureFlagsCard(flags: Map<String, GosFeatureFlag>) {
             )
         }
         AnimatedVisibility(visible = expanded) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ordered.forEach { f ->
-                    val status = when {
-                        f.forced -> stringResource(R.string.gos_flag_forced)
-                        f.effectiveEnabled -> stringResource(R.string.gos_flag_on)
-                        else -> stringResource(R.string.gos_flag_off)
+                AnimatedVisibility(visible = inspected != null) {
+                    inspected?.let { flag ->
+                        val (title, description) = gosFeatureFlagInfo(flag.name)
+                        val actionHint = when {
+                            !flag.available -> stringResource(R.string.gos_flag_detail_unavailable)
+                            flag.forced -> stringResource(R.string.gos_flag_detail_forced_hint)
+                            flag.effectiveEnabled -> stringResource(R.string.gos_flag_detail_toggle_off_hint)
+                            else -> stringResource(R.string.gos_flag_detail_toggle_on_hint)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth().testTag("gos-flag-detail"),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = flag.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "avail=${flag.available} · forced=${flag.forced} · server=${flag.enabledByServer} · user=${flag.enabledByUser}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = actionHint,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (flag.forced) colors.warning else MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                     }
-                    val (bg, fg) = when {
-                        f.forced -> colors.warning.copy(alpha = 0.16f) to colors.warning
-                        f.effectiveEnabled -> colors.success.copy(alpha = 0.14f) to colors.success
-                        else -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ordered.forEach { f ->
+                        val status = when {
+                            !f.available -> stringResource(R.string.gos_flag_unavail)
+                            f.forced -> stringResource(R.string.gos_flag_forced)
+                            f.effectiveEnabled -> stringResource(R.string.gos_flag_on)
+                            else -> stringResource(R.string.gos_flag_off)
+                        }
+                        val (bg, fg) = when {
+                            !f.available -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f) to
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            f.forced -> colors.warning.copy(alpha = 0.16f) to colors.warning
+                            f.effectiveEnabled -> colors.success.copy(alpha = 0.14f) to colors.success
+                            else -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val selected = inspectedName == f.name
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = bg,
+                            border = if (selected) {
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                BorderStroke(1.dp, fg.copy(alpha = 0.22f))
+                            },
+                            modifier = Modifier.testTag("gos-flag-${f.name}"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .combinedClickable(
+                                        enabled = !busy,
+                                        onClick = {
+                                            inspectedName = if (selected) null else f.name
+                                        },
+                                        onLongClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            inspectedName = f.name
+                                            onToggleFlag(f)
+                                        },
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                            ) {
+                                Text(
+                                    text = "${f.name} · $status",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = fg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
-                    GosBadge(text = "${f.name} · $status", container = bg, content = fg)
                 }
             }
         }
     }
+}
+
+internal fun gosFeatureFlagInfo(name: String): Pair<String, String> = when (name) {
+    "ipm" -> "Samsung Performance Assistant (SPA)" to
+        "Native C++ game governor (libipm.so) that takes over CPU, GPU, and MIF memory bus limits from SDHMS during games, targeting ~42°C LRPST (+3°C with Alternate Thermal Headroom). Turning it off hands gaming thermals back to SDHMS."
+    "resolution" -> "Dynamic Surface Scaling (DSS)" to
+        "Allows GOS to downscale a game's render resolution below 100% (e.g. 61.5% on Genshin Impact) via SemPackageConfiguration."
+    "dfs" -> "Dynamic FPS Scaling (DFS)" to
+        "Caps game frame rates through SurfaceFlinger (SemGameManager.setTargetFrameRate), including the 30 FPS cap in GOS Battery Saver mode."
+    "siop_mode" -> "Performance Profile (siop_mode)" to
+        "Enables GOS's Battery (-1), Balanced (0 / Dynamic SPA), and Performance (1 / Profile.ULTRA +2 CPU level) switching."
+    "allow_more_heat" -> "Alternate Thermal Headroom (+3°C)" to
+        "Adds +3.0°C (allow_more_heat_value = 30) to GOS SPA's LRPST temperature ceiling before aggressive clock drops."
+    "auto_control" -> "Game Auto Temperature Control" to
+        "Independently steps down brightness (90→70→50%), speaker volume, and FPS (60→50→45) at PST +0/+2/+4°C outside SDHMS."
+    "vrr" -> "Variable Refresh Rate (VRR / DRR)" to
+        "Lets GOS cap or dynamically adjust display refresh rate per game via DrrCore."
+    "tsp" -> "Touch Screen Panel Game Mode" to
+        "Broadcasts set_game_mode, set_scan_rate, and set_fast_response commands to the touchscreen driver during games."
+    "boost_touch" -> "Touch Input Booster" to
+        "Triggers short CPU/GPU frequency boosts on touch events inside games (hardware-gated on some models)."
+    "launch_boost" -> "Game Launch Boost" to
+        "Temporarily boosts CPU, GPU, and bus clocks during cold game startup to shorten loading screens."
+    "resume_boost" -> "Game Resume Boost" to
+        "Briefly boosts clocks and pauses SPA throttling right after returning to a running game."
+    "clear_bg_process" -> "Background Process Cleaner" to
+        "Trims background apps when launching a game to free memory, keeping only recent LRU apps."
+    "gallery_cmh_stop" -> "Pause Gallery CMH Indexing" to
+        "Suspends Samsung's Content Management Hub media indexer while gaming to prevent background CPU and I/O spikes."
+    "gfi" -> "Game Frame Interpolation" to
+        "Samsung's Frame Booster interpolation pipeline inside libipm.so for generating intermediate frames on supported titles."
+    "iff" -> "Intelligent Frame Pacing (IFF)" to
+        "Frame-pacing policy controller applied by GOS to smooth frame delivery on supported games."
+    "external_sdk" -> "GameSDK / Engine Integration" to
+        "Allows games built with Samsung GameSDK or ADPF plugins to exchange scene importance and boost hints with GOS."
+    "ringlog" -> "Session RingLog Telemetry" to
+        "Records per-second FPS, load, and temperature ring buffers consumed by SPA and Game Plugins (Perf Z)."
+    "volume_control" -> "Thermal Volume Limiter" to
+        "Allows Auto Temperature Control to cap speaker amplifier output when the phone gets hot."
+    "md_switch_wifi" -> "Block Wi-Fi / Mobile Data Switch" to
+        "Prevents automatic Wi-Fi to mobile-data handovers mid-match to avoid multiplayer disconnects."
+    "gamepad" -> "Gamepad Policy" to
+        "Applies controller-specific game profiles and input handling when a physical gamepad is connected."
+    "dwd" -> "Display Workload / Dimming (DWD)" to
+        "Hardware-gated display power optimization during gameplay (unavailable on some chipsets)."
+    "pif_api" -> "Performance Info Framework API" to
+        "Hardware-gated telemetry interface for external performance monitoring tools."
+    else -> name to "Samsung GOS internal feature flag stored in GlobalFeatureFlag."
 }
 
 @Composable

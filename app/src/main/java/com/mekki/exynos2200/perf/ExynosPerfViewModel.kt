@@ -13,6 +13,7 @@ import com.mekki.exynos2200.ThermalLoss
 import com.mekki.exynos2200.ThermalWatch
 import com.mekki.exynos2200.gos.GosAutoTempMode
 import com.mekki.exynos2200.gos.GosBridge
+import com.mekki.exynos2200.gos.GosFeatureFlag
 import com.mekki.exynos2200.gos.GosSiopMode
 import com.mekki.exynos2200.root.LibsuRootRunner
 import com.mekki.exynos2200.root.RootCommandRunner
@@ -2413,9 +2414,13 @@ class ExynosPerfViewModel(
         gosBridge.setGameSiopMode(packageName, mode)
     }
 
+    fun toggleGosFeatureFlag(flag: GosFeatureFlag) = runGosMutation("gos-flag:${flag.name}") {
+        gosBridge.toggleGlobalFeatureFlag(flag)
+    }
+
     fun unlockAllDownscaledGosGames() = runGosMutation("gos-unlock-all") {
-        val targets = _state.value.gos.games.filter { it.isDownscaled }
-        if (targets.isEmpty()) return@runGosMutation ActionResult.success("No downscaled games.")
+        val targets = _state.value.gos.games.filter { it.isGosForcedDownscale }
+        if (targets.isEmpty()) return@runGosMutation ActionResult.success("No GOS-downscaled games.")
         var failed = 0
         var lastErr = ""
         for (game in targets) {

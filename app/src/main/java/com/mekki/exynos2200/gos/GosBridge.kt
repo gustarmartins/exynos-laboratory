@@ -144,7 +144,8 @@ internal object GosParser {
             }
         }
         games.sortWith(
-            compareByDescending<GosGamePolicy> { it.isDownscaled || it.isFpsCapped }
+            compareByDescending<GosGamePolicy> { it.isGosForcedDownscale }
+                .thenByDescending { it.isUserCustomDownscale || it.isFpsCapped }
                 .thenBy { it.appLabel.lowercase() },
         )
         return global to games
@@ -205,6 +206,7 @@ class GosBridge(
                 chown "${'$'}OWNER" "${'$'}DB"* 2>/dev/null || true
             fi
             am startservice -n com.samsung.android.game.gos/.service.MainIntentService --ei type 9 >/dev/null 2>&1 || true
+            sleep 0.45
         fi
     """.trimIndent()
 
@@ -240,18 +242,18 @@ class GosBridge(
             )
         }
         val cmd = buildString {
+            appendLine("echo '===IPC==='")
+            appendLine(snapshotDbCommand())
             appendLine("echo '===AUTOTEMP==='")
             appendLine("settings get secure game_auto_temperature_control 2>/dev/null || true")
             appendLine("echo '===SGM==='")
             appendLine("dumpsys gamemanager 2>/dev/null | head -n 120 || true")
-            appendLine("echo '===IPC==='")
-            appendLine(snapshotDbCommand())
         }
         val res = runner.run(ShellLane.CONTROL, cmd)
         val out = res.stdout
+        val ipcSection = out.substringAfter("===IPC===", out).substringBefore("===AUTOTEMP===")
         val autoTempSection = out.substringAfter("===AUTOTEMP===", "").substringBefore("===SGM===").trim()
-        val sgmSection = out.substringAfter("===SGM===", "").substringBefore("===IPC===")
-        val ipcSection = out.substringAfter("===IPC===", out)
+        val sgmSection = out.substringAfter("===SGM===", "")
 
         val autoTempRaw = autoTempSection.lineSequence().firstOrNull()?.trim()?.toIntOrNull()
         val liveDss = GosParser.parseGameManagerDss(sgmSection)
@@ -393,5 +395,20 @@ class GosBridge(
             payload.put("custom_siop_mode", mode.wireValue)
         }
         return callGos("set_package_data", payload)
+    }
+
+    suspend fun toggleGlobalFeatureFlag(flag: GosFeatureFlag): ActionResult {
+        if (!flag.available) {
+            return ActionResult.error("${flag.name} is not available on this device.")
+        }
+        val nextEnabled = !flag.effectiveEnabled
+        val entry = JSONObject()
+            .put("enabled_by_user", nextEnabled)
+            .put("override_forced", flag.forced)
+        val payload = JSONObject().put(
+            "feature_flags",
+            JSONObject().put(flag.name, entry),
+        )
+        return callGos("set_global_data", payload)
     }
 }

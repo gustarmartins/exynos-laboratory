@@ -233,7 +233,13 @@ public final class GosIpcHelper {
                             if (entry == null) continue;
                             if (entry.has("enabled_by_user")) {
                                 ContentValues fcv = new ContentValues();
-                                fcv.put("enabledFlagByUser", entry.getBoolean("enabled_by_user") ? 1 : 0);
+                                boolean wantOn = entry.getBoolean("enabled_by_user");
+                                fcv.put("enabledFlagByUser", wantOn ? 1 : 0);
+                                if (entry.optBoolean("override_forced", false)) {
+                                    fcv.put("forcedFlag", 0);
+                                    fcv.put("inheritedFlag", 1);
+                                    fcv.put("state", "inherited");
+                                }
                                 db.update("GlobalFeatureFlag", fcv, "name = ?", new String[]{name});
                                 updated.add("flag:" + name);
                             }

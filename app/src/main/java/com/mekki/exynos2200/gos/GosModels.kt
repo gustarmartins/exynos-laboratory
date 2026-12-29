@@ -114,6 +114,10 @@ data class GosGamePolicy(
         }
 
     val isDownscaled: Boolean get() = effectiveDssPercent < 99.5f
+    /** True when Samsung GOS's default server policy silently downscales the game (not user-chosen). */
+    val isGosForcedDownscale: Boolean get() = isDownscaled && !resolutionUsingPkgValue
+    /** True when the user explicitly configured a custom resolution below 100%. */
+    val isUserCustomDownscale: Boolean get() = isDownscaled && resolutionUsingPkgValue
     val isFpsCapped: Boolean get() = effectiveFpsCap < 119.5f
 }
 
@@ -128,6 +132,6 @@ data class GosUiState(
     val games: List<GosGamePolicy> = emptyList(),
     val error: String? = null,
 ) {
-    val downscaledCount: Int get() = games.count { it.isDownscaled }
+    val downscaledCount: Int get() = games.count { it.isGosForcedDownscale }
     val fpsCappedCount: Int get() = games.count { it.isFpsCapped }
 }

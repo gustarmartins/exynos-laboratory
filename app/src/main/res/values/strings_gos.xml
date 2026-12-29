@@ -29,9 +29,11 @@
     <string name="gos_auto_temp_both">Both</string>
     <string name="gos_games_title">Installed games (%1$d)</string>
     <string name="gos_games_empty">No games registered in GOS yet.</string>
-    <string name="gos_games_downscaled_banner">%1$d game(s) are silently downscaled below 100%% native resolution.</string>
+    <string name="gos_games_downscaled_banner">%1$d game(s) are silently downscaled by GOS below 100%% (custom game resolutions are kept).</string>
     <string name="gos_unlock_all_native">Unlock 100% res</string>
     <string name="gos_game_res_badge">%1$s%% res</string>
+    <string name="gos_game_res_gos_badge">GOS %1$s%%</string>
+    <string name="gos_game_res_custom_badge">Custom %1$s%%</string>
     <string name="gos_game_fps_badge">%1$d FPS</string>
     <string name="gos_game_res_label">Render resolution (DSS)</string>
     <string name="gos_game_res_native">100% Native</string>
@@ -41,8 +43,14 @@
     <string name="gos_game_mode_label">Per-game GOS profile</string>
     <string name="gos_game_mode_global">Global</string>
     <string name="gos_flags_title">GOS feature flags (%1$d)</string>
+    <string name="gos_flags_hint">Tap for details · Long-press to toggle</string>
     <string name="gos_flag_forced">forced</string>
+    <string name="gos_flag_unavail">n/a</string>
     <string name="gos_flag_on">on</string>
     <string name="gos_flag_off">off</string>
+    <string name="gos_flag_detail_unavailable">Unsupported on this device (available = false).</string>
+    <string name="gos_flag_detail_forced_hint">Server-forced on · Long-press pill to clear forced override and turn off.</string>
+    <string name="gos_flag_detail_toggle_off_hint">Currently ON · Long-press pill to turn off.</string>
+    <string name="gos_flag_detail_toggle_on_hint">Currently OFF · Long-press pill to turn on.</string>
     <string name="gos_updated">GOS updated.</string>
 </resources>
