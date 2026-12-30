@@ -688,7 +688,15 @@ private fun ReadyContent(
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = visibleTabs.size),
                     icon = {},
                     modifier = Modifier.testTag("tab-${tab.name.lowercase(Locale.ROOT)}"),
-                    label = { Text(tabLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = {
+                        Text(
+                            text = tabLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                 )
             }
         }
@@ -1887,7 +1895,7 @@ private fun PriorityLaneCard(
     var draftMax by remember(resource, lane.maxKhz, lane.ceilingsKhz) { mutableStateOf(defaultMax) }
     val feedback = ui.feedback[resource.controlKey]
     val syncing = resource.controlKey in ui.busyControls
-    val selectedKhz = perfRawFrequency(draftMax, 1)?.takeIf { it > 0L } ?: lane.maxKhz?.toLong()
+    val selectedKhz = perfRawFrequency(draftMax)?.takeIf { it > 0L } ?: lane.maxKhz?.toLong()
     val interactionStrings = rememberPriorityInteractionStrings()
     val interactionNotice = when (resource) {
         PriorityResource.CPU_UFC -> PriorityInteractionAnalyzer.forCpuPriority(selectedKhz, ui, interactionStrings)

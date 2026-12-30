@@ -66,8 +66,8 @@
     <!-- Tabs -->
     <string name="tab_clocks">Clocks</string>
     <string name="tab_priority">Priority</string>
-    <string name="tab_priority_count">Priority (%1$d)</string>
-    <string name="tab_priority_alert">Priority (!)</string>
+    <string name="tab_priority_count">Priority %1$d</string>
+    <string name="tab_priority_alert">Priority !</string>
     <string name="tab_system">System</string>
 
     <!-- CPU & GPU Clocks -->

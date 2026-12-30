@@ -117,6 +117,13 @@ class PriorityInteractionAnalyzerTest {
         val notice = requireNotNull(PriorityInteractionAnalyzer.forCpuPriority(2_841_600, ui))
         assertTrue(notice.chipText, "1900.8" in notice.chipText && "2592" in notice.chipText && "2841.6" in notice.chipText)
         assertTrue(notice.detailText, "2956.8" in notice.detailText && "2016" in notice.detailText)
+
+        // UI draft string round-trip must stay in kHz (not Hz) so low selectors like 950.4 MHz still warn.
+        val draftKhz = requireNotNull(perfRawFrequency(perfMhz(950_400L)))
+        assertEquals(950_400L, draftKhz)
+        val lowNotice = requireNotNull(PriorityInteractionAnalyzer.forCpuPriority(draftKhz, ui))
+        assertTrue(lowNotice.isWarning)
+        assertTrue(lowNotice.chipText, "499.2" in lowNotice.chipText && "595.2" in lowNotice.chipText)
     }
 
     @Test
