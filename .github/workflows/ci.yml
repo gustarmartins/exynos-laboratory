@@ -15,7 +15,7 @@ jobs:
       - name: Check module shell script syntax
         run: |
           for f in ksu_module/exynos2200_perf/*.sh ksu_module/exynos2200_perf/system/bin/*; do
-            case "$f" in *.awk|*.tsv|*.jar|*fsync) continue ;; esac
+            case "$f" in *.awk|*.tsv|*.jar|*fsync|*power-probe) continue ;; esac
             sh -n "$f"
           done
 
