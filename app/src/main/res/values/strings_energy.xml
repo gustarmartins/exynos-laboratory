@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_energy_map">Energy map</string>
+    <string name="energy_map_title">Energy Map</string>
+    <string name="energy_source_ems">Kernel EMS energy table</string>
+    <string name="energy_source_debugfs">Kernel energy model</string>
+    <string name="energy_source_dt">Kernel capacity &amp; silicon coefficients</string>
+    <string name="energy_source_none">Energy model unavailable</string>
+
+    <string name="energy_empty_title">No kernel energy table found</string>
+    <string name="energy_empty_body">This kernel did not expose Exynos EMS tables, debugfs energy_model, or CPU capacity metadata. Refresh once root hardware reads finish.</string>
+
+    <string name="energy_dt_notice_title">Exact OPP voltages are hidden on this stock kernel</string>
+    <string name="energy_dt_notice_body">Stock Qualcomm kernels leave debugfs energy_model unmounted, so per-clock milliwatts are not exposed. Below are your kernel\'s real per-cluster capacity curves and silicon dynamic power coefficients (no fabricated wattage).</string>
+    <string name="energy_dt_coeff_card_title">Silicon cluster scaling</string>
+    <string name="energy_dt_coeff_card_subtitle">Relative power draw per MHz at equal voltage (from device-tree dynamic-power-coefficient) and max kernel compute capacity.</string>
+    <string name="energy_dt_ratio_line">%1$s · %2$d cores · max %3$d cap · coeff %4$d (%5$.1f×)</string>
+    <string name="energy_dt_cap_only_line">%1$s · %2$d cores · max %3$d cap</string>
+
+    <string name="energy_chart_title">Power vs speed curve</string>
+    <string name="energy_chart_subtitle">Per-core dynamic power from your kernel\'s silicon energy table. Filled rings mark your current max caps; dashed segments are past the voltage cliff.</string>
+    <string name="energy_chart_axis_cap">Compute (cap)</string>
+    <string name="energy_chart_axis_mhz">Clock (MHz)</string>
+    <string name="energy_chart_legend_sweet_cliff">Sweet ≤ %1$s · Cliff ≥ %2$s</string>
+    <string name="energy_chart_legend_sweet_only">Sweet ≤ %1$s</string>
+    <string name="energy_chart_legend_your_max">Active max %1$s</string>
+
+    <string name="energy_takeaways_title">What this means on your phone</string>
+    <string name="energy_takeaways_subtitle">Automatically computed from your device\'s live kernel tables — no hardcoded guesses.</string>
+    <string name="energy_status_below_cliff">Below cliff</string>
+    <string name="energy_status_steep">Steep zone</string>
+    <string name="energy_status_in_cliff">In voltage cliff</string>
+    <string name="energy_crossover_title">%1$s beats %2$s at the same speed</string>
+    <string name="energy_crossover_body">%1$s at %3$s–%4$s uses %5$.2f–%6$.2f mW/cap, beating %2$s at %7$s–%8$s (%9$.2f–%10$.2f mW/cap). Letting medium bursts spill onto %1$s is actually more power-efficient than pushing %2$s high.</string>
+    <string name="energy_shared_rail_title">%1$s shared-rail multiplier (%2$d cores)</string>
+    <string name="energy_shared_rail_body">All %2$d %1$s cores share one voltage rail. Stepping from %3$s to %4$s gains +%5$.0f%% speed for +%6$.0f%% power (+%7$d mW/core, up to +%8$d mW when all %2$d cores are active).</string>
+    <string name="energy_leakage_title">Heat multiplies static leakage (%1$.1f×)</string>
+    <string name="energy_leakage_body">On %1$s at %2$d mV, static leakage jumps from %3$d mW/core at %4$d°C to %5$d mW/core at %6$d°C. Staying cooler cuts wasted drain even at the exact same clocks.</string>
+    <string name="energy_dsu_title">DSU / L3 cache scaling</string>
+    <string name="energy_dsu_body">Shared L3 &amp; interconnect scales from %1$d mW at %2$s up to %3$d mW at %4$s.</string>
+
+    <string name="energy_compare_title">Compare two setups (A vs B)</string>
+    <string name="energy_compare_subtitle">Pick any cluster caps to see which setup drains more in daily bursts vs sustained heavy load.</string>
+    <string name="energy_compare_setup_a">Setup A</string>
+    <string name="energy_compare_setup_b">Setup B</string>
+    <string name="energy_compare_fill_current">Current</string>
+    <string name="energy_compare_fill_sweet">Sweet spot</string>
+    <string name="energy_compare_fill_stock">Stock max</string>
+    <string name="energy_compare_all_core_peak">All-core ceiling</string>
+    <string name="energy_compare_single_peak">Peak 1T speed</string>
+    <string name="energy_compare_daily_title">Daily &amp; bursty use</string>
+    <string name="energy_compare_sustained_title">Sustained load &amp; gaming</string>
+    <string name="energy_compare_winner_a">Setup A wins</string>
+    <string name="energy_compare_winner_b">Setup B wins</string>
+    <string name="energy_compare_winner_tie">Roughly tied</string>
+    <string name="energy_compare_daily_reason_a">Setup A keeps multi-core workhorse rails %1$d mW leaner at peak while giving %2$s single-thread headroom.</string>
+    <string name="energy_compare_daily_reason_b">Setup B keeps multi-core workhorse rails %1$d mW leaner at peak while giving %2$s single-thread headroom.</string>
+    <string name="energy_compare_daily_reason_tie">Both setups have very similar daily workhorse draw and single-thread burst headroom.</string>
+    <string name="energy_compare_sustained_reason_a">Setup A stays cooler under continuous load: %1$s ceiling is %2$d mW vs %3$d mW (all-core %4$.2f W vs %5$.2f W).</string>
+    <string name="energy_compare_sustained_reason_b">Setup B stays cooler under continuous load: %1$s ceiling is %2$d mW vs %3$d mW (all-core %4$.2f W vs %5$.2f W).</string>
+    <string name="energy_compare_sustained_reason_tie">Peak single-core hotspot and total all-core ceiling are nearly identical (%1$.2f W vs %2$.2f W).</string>
+    <string name="energy_compare_more_1t">higher</string>
+    <string name="energy_compare_less_1t">similar</string>
+
+    <string name="energy_table_title">Per-clock breakdown</string>
+    <string name="energy_table_subtitle">Tap a cluster to inspect every OPP step, its all-core ceiling, and where efficiency drops off.</string>
+    <string name="energy_table_dsu_tab">DSU</string>
+    <string name="energy_table_meta_multi">%1$d cores · shared rail · active max %2$s</string>
+    <string name="energy_table_meta_single">1 core · dedicated rail · active max %1$s</string>
+    <string name="energy_table_col_clock">Clock</string>
+    <string name="energy_table_col_cap">Cap</string>
+    <string name="energy_table_col_power">Power</string>
+    <string name="energy_table_col_eff">mW/cap</string>
+    <string name="energy_table_active_tag">Active</string>
+    <string name="energy_table_all_cores_hint">%1$.2f W ×%2$d</string>
+    <string name="energy_table_step_delta">+%1$.0f%% spd · +%2$.0f%% pwr</string>
+
+    <string name="energy_zone_efficient">Efficient</string>
+    <string name="energy_zone_sweet">Sweet spot</string>
+    <string name="energy_zone_steep">Steep</string>
+    <string name="energy_zone_cliff">Cliff</string>
+</resources>

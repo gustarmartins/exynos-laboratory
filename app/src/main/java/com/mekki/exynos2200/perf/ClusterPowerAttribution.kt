@@ -35,15 +35,42 @@ data class EmsStaticTable(
     }
 }
 
-/** Kernel EMS energy & static power tables (/sys/kernel/ems/ems_{energy,static_power}_table). */
+enum class EnergyModelSource {
+    EMS,
+    DEBUGFS,
+    DEVICETREE_ONLY,
+    NONE,
+}
+
+data class DebugfsEnergyOpp(
+    val freqKhz: Long,
+    val powerMw: Int,
+    val cost: Int? = null,
+)
+
+/** Kernel energy & static power tables (Exynos EMS, Linux debugfs energy_model, or DT metadata). */
 data class EmsEnergyModel(
     val dynamicPowerMw: Map<String, List<Int>> = emptyMap(),
     val staticTables: Map<String, EmsStaticTable> = emptyMap(),
+    val capacities: Map<String, List<Int>> = emptyMap(),
+    val dsuTable: List<Pair<Long, Int>> = emptyList(),
+    val debugfsOpps: Map<String, List<DebugfsEnergyOpp>> = emptyMap(),
+    val cpuCapacities: Map<String, Int> = emptyMap(),
+    val dynamicPowerCoeff: Map<String, Int> = emptyMap(),
+    val source: EnergyModelSource = if (dynamicPowerMw.isNotEmpty()) EnergyModelSource.EMS else EnergyModelSource.NONE,
 ) {
-    val isAvailable: Boolean get() = dynamicPowerMw.isNotEmpty()
+    val isAvailable: Boolean get() = dynamicPowerMw.isNotEmpty() || debugfsOpps.isNotEmpty()
+    val hasAnyEnergyMetadata: Boolean
+        get() = isAvailable || cpuCapacities.isNotEmpty() || dynamicPowerCoeff.isNotEmpty()
 
     /** Looks up per-core dynamic power (mW at 100% load) for a cluster OPP frequency. */
     fun dynamicMw(policyId: String, freqKhz: Long, frequenciesKhz: List<Long>): Double? {
+        val dbg = debugfsOpps[policyId]
+        if (!dbg.isNullOrEmpty()) {
+            val exact = dbg.firstOrNull { it.freqKhz == freqKhz }
+            if (exact != null) return exact.powerMw.toDouble()
+            return dbg.minByOrNull { kotlin.math.abs(it.freqKhz - freqKhz) }?.powerMw?.toDouble()
+        }
         val table = dynamicPowerMw[policyId] ?: return null
         if (table.isEmpty() || frequenciesKhz.isEmpty()) return null
         if (table.size == frequenciesKhz.size) {
@@ -66,24 +93,73 @@ data class EmsEnergyModel(
 
 object ClusterPowerAttribution {
     private val energyHeader = Regex("""^\[Energy Table:\s*cpu(\d+)]""")
+    private val capRegex = Regex("""cap\s*=\s*(\d+)""")
     private val dynPowerRegex = Regex("""dyn-power\s*=\s*(\d+)""")
+    private val dsuRowRegex = Regex("""freq\s*=\s*(\d+)\s+dyn-power\s*=\s*(\d+)""")
     private val staticHeader = Regex("""^\[cpu(\d+)]""")
     private val tempRegex = Regex("""(\d+)\s*℃""")
     private val voltRowRegex = Regex("""^\s*(\d+)\s*mV\s+(.+)$""")
 
     fun shellSnippet(): String = """
-        if [ -r /sys/kernel/ems/ems_energy_table ]; then
+        _em_dyn=""
+        for _p in /sys/kernel/ems/energy_table /sys/kernel/ems/ems_energy_table; do
+            if [ -r "${'$'}_p" ]; then _em_dyn="${'$'}_p"; break; fi
+        done
+        if [ -n "${'$'}_em_dyn" ]; then
             printf '%s\n' '===EMS_ENERGY==='
-            cat /sys/kernel/ems/ems_energy_table 2>/dev/null
+            cat "${'$'}_em_dyn" 2>/dev/null
         fi
-        if [ -r /sys/kernel/ems/ems_static_power_table ]; then
+        _em_sta=""
+        for _p in /sys/kernel/ems/static_power_table /sys/kernel/ems/ems_static_power_table; do
+            if [ -r "${'$'}_p" ]; then _em_sta="${'$'}_p"; break; fi
+        done
+        if [ -n "${'$'}_em_sta" ]; then
             printf '%s\n' '===EMS_STATIC==='
-            cat /sys/kernel/ems/ems_static_power_table 2>/dev/null
+            cat "${'$'}_em_sta" 2>/dev/null
         fi
+        if [ -r /sys/kernel/ems/dsu_energy_table ]; then
+            printf '%s\n' '===EMS_DSU==='
+            cat /sys/kernel/ems/dsu_energy_table 2>/dev/null
+        fi
+        if [ -z "${'$'}_em_dyn" ] && [ -d /sys/kernel/debug/energy_model ]; then
+            printf '%s\n' '===DEBUGFS_EM==='
+            for _pd in /sys/kernel/debug/energy_model/pd*; do
+                [ -d "${'$'}_pd" ] || continue
+                _cpus=${'$'}(cat "${'$'}_pd/cpus" 2>/dev/null)
+                printf 'PD|%s\n' "${'$'}_cpus"
+                for _ps in "${'$'}_pd"/ps:*; do
+                    [ -d "${'$'}_ps" ] || continue
+                    printf 'PS|%s|%s|%s\n' \
+                        "${'$'}(cat "${'$'}_ps/frequency" 2>/dev/null)" \
+                        "${'$'}(cat "${'$'}_ps/power" 2>/dev/null)" \
+                        "${'$'}(cat "${'$'}_ps/cost" 2>/dev/null)"
+                done
+            done
+        fi
+        printf '%s\n' '===CPU_EM_META==='
+        for _pol in /sys/devices/system/cpu/cpufreq/policy*; do
+            [ -d "${'$'}_pol" ] || continue
+            _pid=${'$'}(basename "${'$'}_pol")
+            _c=${'$'}{_pid#policy}
+            _cap=${'$'}(cat "/sys/devices/system/cpu/cpu${'$'}_c/cpu_capacity" 2>/dev/null)
+            [ -n "${'$'}_cap" ] && printf 'CAP|%s|%s\n' "${'$'}_pid" "${'$'}_cap"
+            _of="/sys/devices/system/cpu/cpu${'$'}_c/of_node/dynamic-power-coefficient"
+            if [ -r "${'$'}_of" ]; then
+                _hex=${'$'}(od -An -tx1 "${'$'}_of" 2>/dev/null | tr -d ' \n')
+                [ -n "${'$'}_hex" ] && printf 'DPC|%s|%s\n' "${'$'}_pid" "${'$'}_hex"
+            fi
+        done
     """.trimIndent()
 
-    fun parseEmsTables(energyRaw: String?, staticRaw: String?): EmsEnergyModel? {
+    fun parseEmsTables(
+        energyRaw: String?,
+        staticRaw: String?,
+        dsuRaw: String? = null,
+        debugfsRaw: String? = null,
+        metaRaw: String? = null,
+    ): EmsEnergyModel? {
         val dyn = linkedMapOf<String, MutableList<Int>>()
+        val caps = linkedMapOf<String, MutableList<Int>>()
         var currentPolicy: String? = null
         if (!energyRaw.isNullOrBlank()) {
             for (line in energyRaw.lineSequence()) {
@@ -93,6 +169,7 @@ object ClusterPowerAttribution {
                     val policy = "policy${header.groupValues[1]}"
                     currentPolicy = policy
                     dyn.getOrPut(policy) { mutableListOf() }
+                    caps.getOrPut(policy) { mutableListOf() }
                     continue
                 }
                 if (trimmed.startsWith("[")) {
@@ -101,7 +178,12 @@ object ClusterPowerAttribution {
                 }
                 val policy = currentPolicy ?: continue
                 val m = dynPowerRegex.find(trimmed) ?: continue
-                m.groupValues[1].toIntOrNull()?.let { dyn[policy]?.add(it) }
+                val p = m.groupValues[1].toIntOrNull() ?: continue
+                dyn[policy]?.add(p)
+                val c = capRegex.find(trimmed)?.groupValues?.get(1)?.toIntOrNull()
+                if (c != null) {
+                    caps[policy]?.add(c)
+                }
             }
         }
 
@@ -144,9 +226,91 @@ object ClusterPowerAttribution {
             flush()
         }
 
+        val dsu = mutableListOf<Pair<Long, Int>>()
+        if (!dsuRaw.isNullOrBlank()) {
+            for (line in dsuRaw.lineSequence()) {
+                val m = dsuRowRegex.find(line.trim()) ?: continue
+                val f = m.groupValues[1].toLongOrNull() ?: continue
+                val p = m.groupValues[2].toIntOrNull() ?: continue
+                dsu += f to p
+            }
+        }
+
+        val debugfs = linkedMapOf<String, List<DebugfsEnergyOpp>>()
+        if (!debugfsRaw.isNullOrBlank()) {
+            var pdPolicy: String? = null
+            var opps = mutableListOf<DebugfsEnergyOpp>()
+            fun flushPd() {
+                val p = pdPolicy
+                if (p != null && opps.isNotEmpty()) {
+                    debugfs[p] = opps.sortedBy { it.freqKhz }
+                }
+                opps = mutableListOf()
+            }
+            for (line in debugfsRaw.lineSequence()) {
+                val parts = line.trim().split('|')
+                when (parts.firstOrNull()) {
+                    "PD" -> {
+                        flushPd()
+                        val firstCpu = parts.getOrNull(1)?.trim()
+                            ?.split(Regex("""[,\-\s]+"""))
+                            ?.firstOrNull()
+                            ?.toIntOrNull()
+                        pdPolicy = firstCpu?.let { "policy$it" }
+                    }
+                    "PS" -> {
+                        if (pdPolicy == null) continue
+                        val freq = parts.getOrNull(1)?.trim()?.toLongOrNull() ?: continue
+                        val rawPower = parts.getOrNull(2)?.trim()?.toLongOrNull() ?: continue
+                        // Kernel >= 5.18 debugfs/energy_model reports power in uW (or mW on older 5.10).
+                        // Values > 50_000 are uW (since a single mobile core never draws > 50 W).
+                        val powerMw = if (rawPower > 50_000L) (rawPower / 1000L).toInt() else rawPower.toInt()
+                        val cost = parts.getOrNull(3)?.trim()?.toIntOrNull()
+                        if (powerMw > 0) opps += DebugfsEnergyOpp(freq, powerMw, cost)
+                    }
+                }
+            }
+            flushPd()
+        }
+
+        val cpuCaps = linkedMapOf<String, Int>()
+        val dpcs = linkedMapOf<String, Int>()
+        if (!metaRaw.isNullOrBlank()) {
+            for (line in metaRaw.lineSequence()) {
+                val parts = line.trim().split('|')
+                if (parts.size < 3) continue
+                val policy = parts[1].trim()
+                when (parts[0]) {
+                    "CAP" -> parts[2].trim().toIntOrNull()?.takeIf { it > 0 }?.let { cpuCaps[policy] = it }
+                    "DPC" -> {
+                        val hex = parts[2].trim()
+                        if (hex.length >= 8) {
+                            hex.take(8).toLongOrNull(16)?.toInt()?.takeIf { it > 0 }?.let { dpcs[policy] = it }
+                        }
+                    }
+                }
+            }
+        }
+
         val cleanDyn = dyn.filterValues { it.isNotEmpty() }.mapValues { it.value.toList() }
-        if (cleanDyn.isEmpty() && sta.isEmpty()) return null
-        return EmsEnergyModel(cleanDyn, sta)
+        val cleanCaps = caps.filterValues { it.isNotEmpty() }.mapValues { it.value.toList() }
+        val source = when {
+            cleanDyn.isNotEmpty() -> EnergyModelSource.EMS
+            debugfs.isNotEmpty() -> EnergyModelSource.DEBUGFS
+            cpuCaps.isNotEmpty() || dpcs.isNotEmpty() -> EnergyModelSource.DEVICETREE_ONLY
+            else -> EnergyModelSource.NONE
+        }
+        if (source == EnergyModelSource.NONE && sta.isEmpty() && dsu.isEmpty()) return null
+        return EmsEnergyModel(
+            dynamicPowerMw = cleanDyn,
+            staticTables = sta,
+            capacities = cleanCaps,
+            dsuTable = dsu.sortedBy { it.first },
+            debugfsOpps = debugfs,
+            cpuCapacities = cpuCaps,
+            dynamicPowerCoeff = dpcs,
+            source = source,
+        )
     }
 
     /**

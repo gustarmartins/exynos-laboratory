@@ -499,6 +499,7 @@ data class ExynosPerfUiState(
     val clusters: List<PerfCluster> = emptyList(),
     val gpu: PerfGpuControl? = null,
     val ufcMaxTable: List<UfcMaxRow> = emptyList(),
+    val energyModel: EmsEnergyModel? = null,
     val priorities: Map<PriorityResource, PriorityLaneState> = emptyMap(),
     val display: DisplayRefreshState = DisplayRefreshState(),
     val readingDisplay: Boolean = false,

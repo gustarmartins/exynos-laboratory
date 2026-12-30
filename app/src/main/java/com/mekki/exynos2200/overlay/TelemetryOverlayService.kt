@@ -621,6 +621,9 @@ open class TelemetryOverlayService : Service() {
         emsModel = ClusterPowerAttribution.parseEmsTables(
             energyRaw = sections["EMS_ENERGY"],
             staticRaw = sections["EMS_STATIC"],
+            dsuRaw = sections["EMS_DSU"],
+            debugfsRaw = sections["DEBUGFS_EM"],
+            metaRaw = sections["CPU_EM_META"],
         )
 
         val oppMap = mapOf(

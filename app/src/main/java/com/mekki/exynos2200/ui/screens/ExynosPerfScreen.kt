@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -208,6 +209,7 @@ fun ExynosPerfScreen(
     var selectedTab by rememberSaveable { mutableStateOf(PerfTab.CLOCKS) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showOverlaySettings by rememberSaveable { mutableStateOf(false) }
+    var showEnergyMap by rememberSaveable { mutableStateOf(false) }
     var showSavePreset by rememberSaveable { mutableStateOf(false) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
     var guideArticle by rememberSaveable { mutableStateOf<String?>(null) }
@@ -228,6 +230,7 @@ fun ExynosPerfScreen(
     LaunchedEffect(openOverlaySettingsSignal) {
         if (openOverlaySettingsSignal > 0) {
             showSettings = false
+            showEnergyMap = false
             showOverlaySettings = true
         }
     }
@@ -323,6 +326,8 @@ fun ExynosPerfScreen(
 
     if (showOverlaySettings) {
         OverlaySettingsScreen(onBack = { showOverlaySettings = false })
+    } else if (showEnergyMap) {
+        EnergyMapScreen(ui = ui, onBack = { showEnergyMap = false })
     } else Box(
         modifier = Modifier
             .fillMaxSize()
@@ -385,10 +390,21 @@ fun ExynosPerfScreen(
                             )
                         }
                         if (ui.phase == HydrationPhase.READY) {
+                            IconButton(
+                                onClick = { showEnergyMap = true },
+                                modifier = Modifier.size(40.dp).testTag("open-energy-map"),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Insights,
+                                    contentDescription = stringResource(R.string.cd_energy_map),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                             val colors = LocalExynosColors.current
                             IconButton(
                                 onClick = { live = !live },
-                                modifier = Modifier.testTag("polling-toggle"),
+                                modifier = Modifier.size(40.dp).testTag("polling-toggle"),
                             ) {
                                 Icon(
                                     if (live) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
@@ -396,17 +412,30 @@ fun ExynosPerfScreen(
                                         if (live) R.string.cd_pause_polling else R.string.cd_resume_polling,
                                     ),
                                     tint = if (live) colors.success else colors.warning,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
-                        IconButton(onClick = vm::refresh, enabled = !ui.loading) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh_hardware))
+                        IconButton(
+                            onClick = vm::refresh,
+                            enabled = !ui.loading,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.cd_refresh_hardware),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         IconButton(
                             onClick = { showSettings = true },
-                            modifier = Modifier.testTag("open-settings"),
+                            modifier = Modifier.size(40.dp).testTag("open-settings"),
                         ) {
-                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.cd_settings))
+                            Icon(
+                                Icons.Outlined.Settings,
+                                contentDescription = stringResource(R.string.cd_settings),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -3067,7 +3096,7 @@ private fun HyperCleanerTopButton(
     )
     IconButton(
         onClick = onClick,
-        modifier = Modifier.testTag("hyper-cleaner-button"),
+        modifier = Modifier.size(40.dp).testTag("hyper-cleaner-button"),
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (hasStale) {

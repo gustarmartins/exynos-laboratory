@@ -741,6 +741,7 @@ class ExynosPerfViewModel(
                 clusters = mergedClusters,
                 gpu = mergedGpu,
                 ufcMaxTable = if (snap.ufcMaxTable.isNotEmpty()) snap.ufcMaxTable else cur.ufcMaxTable,
+                energyModel = snap.energyModel ?: cur.energyModel,
                 clusterTargets = mergedClusterTargets,
                 gpuTarget = mergedGpuTarget,
                 sample = mergedSample,
