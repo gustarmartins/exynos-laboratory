@@ -94,6 +94,9 @@ data class GosGamePolicy(
     val dfsUsingPkgValue: Boolean = false,
     val customSiopMode: GosSiopMode = GosSiopMode.PERFORMANCE,
     val siopUsingPkgValue: Boolean = false,
+    val packagePerformanceMode: Int = 1,
+    val gfiUsingPkgValue: Boolean = false,
+    val gfiEnabled: Boolean = false,
     val allowMoreHeatValue: Int = 0,
     val cpuMaxLevel: Int = 4,
     val gpuMaxLevel: Int = 4,
@@ -111,9 +114,19 @@ data class GosGamePolicy(
             else -> 100f
         }
 
+    /** True when Samsung's downward DFS FPS limiter is turned ON for this game. */
+    val isDfsLimiterActive: Boolean get() = dfsUsingPkgValue && dfsMode == 4
+
+    /**
+     * Samsung's DFS limiter maxes out at 60 FPS in Game Booster; setting customDfsMode=4 with >60
+     * causes Game Booster to tick the FPS cap box and clamp the game down to 60 FPS.
+     */
+    val isMisconfiguredDfs120: Boolean get() = isDfsLimiterActive && customDfs > 60.5f
+
     val effectiveFpsCap: Float
         get() = when {
-            dfsUsingPkgValue && dfsMode == 4 && customDfs in 1f..120f -> customDfs
+            isMisconfiguredDfs120 -> 60f
+            isDfsLimiterActive && customDfs in 1f..120f -> customDfs
             defaultDfs in 1f..120f -> defaultDfs
             else -> 120f
         }
@@ -123,7 +136,7 @@ data class GosGamePolicy(
     val isGosForcedDownscale: Boolean get() = isDownscaled && !resolutionUsingPkgValue
     /** True when the user explicitly configured a custom resolution below 100%. */
     val isUserCustomDownscale: Boolean get() = isDownscaled && resolutionUsingPkgValue
-    val isFpsCapped: Boolean get() = effectiveFpsCap < 119.5f
+    val isFpsCapped: Boolean get() = isDfsLimiterActive || effectiveFpsCap < 119.5f
 }
 
 data class GosUiState(

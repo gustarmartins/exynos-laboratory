@@ -149,7 +149,7 @@ public final class GosIpcHelper {
             try (Cursor c = db.rawQuery(
                     "SELECT pkgName, customResolutionMode, customDss, appliedDss, eachModeTargetShortSide, "
                             + "customDfsMode, customDfs, eachModeDfs, customSiopMode, allowMoreHeatValue, "
-                            + "cpuMaxLevel, gpuMaxLevel "
+                            + "cpuMaxLevel, gpuMaxLevel, performanceMode, gfiPolicy "
                             + "FROM Package WHERE categoryCode = 'game' ORDER BY pkgName ASC",
                     null)) {
                 while (c.moveToNext() && count < MAX_GAMES) {
@@ -171,6 +171,10 @@ public final class GosIpcHelper {
                     int gpuLvl = c.getInt(11);
                     p.put("cpu_max_level", cpuLvl > 0 ? cpuLvl : 4);
                     p.put("gpu_max_level", gpuLvl > 0 ? gpuLvl : 4);
+                    p.put("performance_mode", c.getInt(12));
+                    String gfiPol = safeStr(c.getString(13));
+                    p.put("gfi_policy", gfiPol);
+                    p.put("gfi_policy_enabled", gfiPol.contains("\"enabled\":true") || gfiPol.contains("\"enabled\": true"));
                     JSONObject flags = pkgFlags.get(pkg);
                     if (flags != null) {
                         p.put("feature_flags", flags);
@@ -198,12 +202,15 @@ public final class GosIpcHelper {
                         int mode = clamp(payload.getInt("siop_mode"), -1, 1);
                         cv.put("siopMode", mode);
                         cv.put("prevSiopModeByUser", mode);
+                        cv.put("performanceMode", mode + 1);
                         updated.add("siop_mode");
                     }
                     if (payload.has("allow_more_heat_value")) {
                         int heat = Math.max(0, payload.getInt("allow_more_heat_value"));
                         cv.put("allowMoreHeatValue", heat);
-                        cv.put("performanceMode", heat > 0 ? 2 : 1);
+                        if (!payload.has("siop_mode")) {
+                            cv.put("performanceMode", heat > 0 ? 2 : 1);
+                        }
                         updated.add("allow_more_heat_value");
                     }
                     if (payload.has("custom_resolution_mode")) {
@@ -273,12 +280,29 @@ public final class GosIpcHelper {
                         updated.add("custom_dfs_mode");
                     }
                     if (payload.has("custom_siop_mode")) {
-                        cv.put("customSiopMode", clamp(payload.getInt("custom_siop_mode"), -1, 1));
+                        int mode = clamp(payload.getInt("custom_siop_mode"), -1, 1);
+                        cv.put("customSiopMode", mode);
+                        cv.put("performanceMode", mode + 1);
                         updated.add("custom_siop_mode");
+                    } else if (payload.optBoolean("sync_global_performance_mode", false)) {
+                        try (Cursor gc = db.rawQuery("SELECT performanceMode FROM Global WHERE id = 1 LIMIT 1", null)) {
+                            if (gc.moveToFirst()) {
+                                cv.put("performanceMode", clamp(gc.getInt(0), 0, 2));
+                                updated.add("performance_mode");
+                            }
+                        }
                     }
                     if (payload.has("allow_more_heat_value")) {
                         cv.put("allowMoreHeatValue", Math.max(0, payload.getInt("allow_more_heat_value")));
                         updated.add("allow_more_heat_value");
+                    }
+                    if (payload.has("gfi_policy")) {
+                        if (payload.isNull("gfi_policy")) {
+                            cv.putNull("gfiPolicy");
+                        } else {
+                            cv.put("gfiPolicy", payload.getString("gfi_policy"));
+                        }
+                        updated.add("gfi_policy");
                     }
                     if (cv.size() > 0) {
                         int rows = db.update("Package", cv, "pkgName = ?", new String[]{pkg});

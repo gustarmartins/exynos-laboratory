@@ -210,4 +210,67 @@ class GosBridgeTest {
         assertTrue(toggleRes.ok)
         assertEquals("ipm → OFF", toggleRes.message)
     }
+
+    @Test
+    fun uncappedFpsDisablesDfsLimiterAndPowerPresetsWriteExpectedFlags() = runBlocking {
+        val payloads = mutableListOf<String>()
+        val okReply = Base64.encodeToString("""{"successful":true}""".toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        val fakeRunner = object : RootCommandRunner {
+            override suspend fun hasRoot() = true
+            override suspend fun run(command: String): CommandResult {
+                // Capture decoded JSON payload argument passed to GosIpcHelper write
+                val regex = Regex("""write "[^"]+" '[^']+' '([^']+)'""")
+                regex.find(command)?.groupValues?.get(1)?.let { b64 ->
+                    payloads += String(Base64.decode(b64, Base64.DEFAULT), StandardCharsets.UTF_8)
+                }
+                return CommandResult(0, "GOS_OK:$okReply\n", "")
+            }
+            override suspend fun run(lane: ShellLane, command: String): CommandResult = run(command)
+        }
+        val bridge = GosBridge(RuntimeEnvironment.getApplication(), fakeRunner)
+
+        // Uncapped (null or 120) must disable DFS limiter so Game Booster doesn't clamp to 60 FPS
+        val uncapped = bridge.setGameFpsCap("com.supercell.brawlstars", null)
+        assertTrue(uncapped.ok)
+        assertTrue(payloads.last().contains("\"custom_dfs_mode\":1"))
+        assertTrue(payloads.last().contains("\"using_pkg_value\":false"))
+
+        val cap60 = bridge.setGameFpsCap("com.supercell.brawlstars", 60f)
+        assertTrue(cap60.ok)
+        assertTrue(payloads.last().contains("\"custom_dfs_mode\":4"))
+        assertTrue(payloads.last().contains("\"custom_dfs_value\":60"))
+        assertTrue(payloads.last().contains("\"using_pkg_value\":true"))
+
+        // Misconfigured DFS 120 detection
+        val stale = GosGamePolicy(
+            packageName = "com.supercell.brawlstars",
+            customDfs = 120f,
+            dfsMode = 4,
+            dfsUsingPkgValue = true,
+        )
+        assertTrue(stale.isMisconfiguredDfs120)
+        assertEquals(60f, stale.effectiveFpsCap, 0.01f)
+
+        // Max Performance preset disables ipm & auto_control while enabling boosts
+        val maxPerf = bridge.applyPowerPreset(withFrameBooster = false)
+        assertTrue(maxPerf.ok)
+        val pMax = payloads.last()
+        assertTrue(pMax.contains("\"siop_mode\":1"))
+        assertTrue(pMax.contains("\"allow_more_heat_value\":30"))
+        assertTrue(pMax.contains("\"ipm\":{\"enabled_by_user\":false,\"override_forced\":true}"))
+        assertTrue(pMax.contains("\"tsp\":{\"enabled_by_user\":true"))
+        assertTrue(pMax.contains("\"launch_boost\":{\"enabled_by_user\":true"))
+
+        // Max + Frame Booster keeps ipm + gfi ON
+        val maxGfi = bridge.applyPowerPreset(withFrameBooster = true)
+        assertTrue(maxGfi.ok)
+        val pGfi = payloads.last()
+        assertTrue(pGfi.contains("\"ipm\":{\"enabled_by_user\":true"))
+        assertTrue(pGfi.contains("\"gfi\":{\"enabled_by_user\":true"))
+
+        // Per-game Frame Booster writes Samsung retime policy
+        val fb = bridge.setGameFrameBooster("com.miHoYo.GI.samsung", true)
+        assertTrue(fb.ok)
+        assertTrue(payloads.last().contains("\"mode\\\":\\\"retime\\\"") || payloads.last().contains("\"mode\":\"retime\""))
+    }
 }

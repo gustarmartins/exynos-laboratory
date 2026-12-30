@@ -2429,6 +2429,14 @@ class ExynosPerfViewModel(
         gosBridge.setGameSiopMode(packageName, mode)
     }
 
+    fun applyGosGameFrameBooster(packageName: String, enabled: Boolean) = runGosMutation("gos-game:$packageName") {
+        gosBridge.setGameFrameBooster(packageName, enabled)
+    }
+
+    fun applyGosPowerPreset(withFrameBooster: Boolean) = runGosMutation("gos-preset") {
+        gosBridge.applyPowerPreset(withFrameBooster)
+    }
+
     fun toggleGosFeatureFlag(flag: GosFeatureFlag) = runGosMutation("gos-flag:${flag.name}") {
         gosBridge.toggleGlobalFeatureFlag(flag)
     }

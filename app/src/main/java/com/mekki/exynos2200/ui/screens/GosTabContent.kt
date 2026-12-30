@@ -260,8 +260,13 @@ internal fun GosTabContent(
             }
         }
 
-        // 2. Global GOS Policy Card
+        // 2. Quick GOS Power Profiles Card
         gos.global?.let { global ->
+            GosQuickPresetsCard(
+                busy = anyGosBusy,
+                onApplyMaxPerf = { vm.applyGosPowerPreset(withFrameBooster = false) },
+                onApplyMaxFrameBoost = { vm.applyGosPowerPreset(withFrameBooster = true) },
+            )
             GosGlobalControlsCard(
                 global = global,
                 busy = anyGosBusy,
@@ -276,12 +281,14 @@ internal fun GosTabContent(
             GosGamesCard(
                 games = gos.games,
                 downscaledCount = gos.downscaledCount,
+                ipmActive = gos.global?.ipmEnabled == true,
                 busyControls = ui.busyControls,
                 anyBusy = anyGosBusy,
                 onUnlockAllNative = vm::unlockAllDownscaledGosGames,
                 onSetResolution = vm::applyGosGameResolution,
                 onSetFpsCap = vm::applyGosGameFpsCap,
                 onSetMode = vm::applyGosGameMode,
+                onSetFrameBooster = vm::applyGosGameFrameBooster,
             )
         }
 
@@ -292,6 +299,46 @@ internal fun GosTabContent(
                 busy = anyGosBusy,
                 onToggleFlag = vm::toggleGosFeatureFlag,
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GosQuickPresetsCard(
+    busy: Boolean,
+    onApplyMaxPerf: () -> Unit,
+    onApplyMaxFrameBoost: () -> Unit,
+) {
+    GosSurfaceCard {
+        Text(
+            text = stringResource(R.string.gos_presets_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = stringResource(R.string.gos_presets_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onApplyMaxPerf,
+                enabled = !busy,
+                modifier = Modifier.testTag("gos-preset-max-perf"),
+            ) {
+                Text(stringResource(R.string.gos_preset_max_perf))
+            }
+            FilledTonalButton(
+                onClick = onApplyMaxFrameBoost,
+                enabled = !busy,
+                modifier = Modifier.testTag("gos-preset-max-frame-boost"),
+            ) {
+                Text(stringResource(R.string.gos_preset_max_frame_boost))
+            }
         }
     }
 }
@@ -403,12 +450,14 @@ private fun GosGlobalControlsCard(
 private fun GosGamesCard(
     games: List<GosGamePolicy>,
     downscaledCount: Int,
+    ipmActive: Boolean,
     busyControls: Set<String>,
     anyBusy: Boolean,
     onUnlockAllNative: () -> Unit,
     onSetResolution: (String, Float?) -> Unit,
     onSetFpsCap: (String, Float?) -> Unit,
     onSetMode: (String, GosSiopMode?) -> Unit,
+    onSetFrameBooster: (String, Boolean) -> Unit,
 ) {
     val colors = LocalExynosColors.current
     var expandedPkg by rememberSaveable { mutableStateOf<String?>(null) }
@@ -417,7 +466,7 @@ private fun GosGamesCard(
     var showAllGames by rememberSaveable { mutableStateOf(false) }
 
     val modifiedCount = remember(games) {
-        games.count { it.resolutionUsingPkgValue || it.dfsUsingPkgValue || it.siopUsingPkgValue }
+        games.count { it.resolutionUsingPkgValue || it.dfsUsingPkgValue || it.siopUsingPkgValue || it.gfiEnabled }
     }
     val activeFilter = remember(activeFilterName, modifiedCount, downscaledCount) {
         val requested = GosGameFilter.entries.firstOrNull { it.name == activeFilterName } ?: GosGameFilter.ALL
@@ -432,7 +481,7 @@ private fun GosGamesCard(
         games.filter { g ->
             val matchesFilter = when (activeFilter) {
                 GosGameFilter.ALL -> true
-                GosGameFilter.MODIFIED -> g.resolutionUsingPkgValue || g.dfsUsingPkgValue || g.siopUsingPkgValue
+                GosGameFilter.MODIFIED -> g.resolutionUsingPkgValue || g.dfsUsingPkgValue || g.siopUsingPkgValue || g.gfiEnabled
                 GosGameFilter.GOS_SCALED -> g.isGosForcedDownscale
             }
             if (!matchesFilter) return@filter false
@@ -574,12 +623,14 @@ private fun GosGamesCard(
                 val rowBusy = anyBusy || "gos-game:${game.packageName}" in busyControls
                 GosGameRow(
                     game = game,
+                    ipmActive = ipmActive,
                     expanded = expanded,
                     busy = rowBusy,
                     onToggle = { expandedPkg = if (expanded) null else game.packageName },
                     onSetResolution = { onSetResolution(game.packageName, it) },
                     onSetFpsCap = { onSetFpsCap(game.packageName, it) },
                     onSetMode = { onSetMode(game.packageName, it) },
+                    onSetFrameBooster = { onSetFrameBooster(game.packageName, it) },
                 )
             }
 
@@ -608,12 +659,14 @@ private fun GosGamesCard(
 @Composable
 private fun GosGameRow(
     game: GosGamePolicy,
+    ipmActive: Boolean,
     expanded: Boolean,
     busy: Boolean,
     onToggle: () -> Unit,
     onSetResolution: (Float?) -> Unit,
     onSetFpsCap: (Float?) -> Unit,
     onSetMode: (GosSiopMode?) -> Unit,
+    onSetFrameBooster: (Boolean) -> Unit,
 ) {
     val colors = LocalExynosColors.current
     val icon = rememberGameIcon(game.packageName)
@@ -704,11 +757,24 @@ private fun GosGameRow(
                             content = modeFg,
                         )
                     }
-                    if (game.isFpsCapped) {
+                    if (game.isMisconfiguredDfs120) {
+                        GosBadge(
+                            text = stringResource(R.string.gos_game_fps_clamp_badge),
+                            container = colors.warning.copy(alpha = 0.22f),
+                            content = colors.warning,
+                        )
+                    } else if (game.isFpsCapped) {
                         GosBadge(
                             text = stringResource(R.string.gos_game_fps_badge, game.effectiveFpsCap.roundToInt()),
                             container = colors.warning.copy(alpha = 0.18f),
                             content = colors.warning,
+                        )
+                    }
+                    if (game.gfiEnabled) {
+                        GosBadge(
+                            text = stringResource(R.string.gos_game_gfi_badge),
+                            container = MaterialTheme.colorScheme.tertiaryContainer,
+                            content = MaterialTheme.colorScheme.onTertiaryContainer,
                         )
                     }
                 }
@@ -768,7 +834,7 @@ private fun GosGameRow(
                     )
                 }
 
-                // Frame rate cap (DFS) quick chips
+                // Frame rate cap (DFS limiter) quick chips
                 Text(
                     text = stringResource(R.string.gos_game_fps_label),
                     style = MaterialTheme.typography.labelSmall,
@@ -778,19 +844,56 @@ private fun GosGameRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(120f, 90f, 60f).forEach { fps ->
+                    FilterChip(
+                        selected = !game.isDfsLimiterActive,
+                        onClick = { onSetFpsCap(null) },
+                        enabled = !busy,
+                        label = { Text(stringResource(R.string.gos_game_fps_uncapped)) },
+                    )
+                    listOf(60f, 50f, 40f, 30f).forEach { fps ->
                         FilterChip(
-                            selected = game.dfsUsingPkgValue && kotlin.math.abs(game.customDfs - fps) < 1f,
+                            selected = game.isDfsLimiterActive && !game.isMisconfiguredDfs120 &&
+                                kotlin.math.abs(game.customDfs - fps) < 1f,
                             onClick = { onSetFpsCap(fps) },
                             enabled = !busy,
                             label = { Text("${fps.roundToInt()} FPS") },
                         )
                     }
+                }
+                Text(
+                    text = stringResource(R.string.gos_game_fps_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                // Per-game Frame Booster (GFI interpolation)
+                Text(
+                    text = stringResource(R.string.gos_game_gfi_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FilterChip(
-                        selected = !game.dfsUsingPkgValue,
-                        onClick = { onSetFpsCap(null) },
+                        selected = !game.gfiEnabled,
+                        onClick = { onSetFrameBooster(false) },
                         enabled = !busy,
-                        label = { Text(stringResource(R.string.gos_game_fps_default)) },
+                        label = { Text(stringResource(R.string.gos_game_gfi_off)) },
+                    )
+                    FilterChip(
+                        selected = game.gfiEnabled,
+                        onClick = { onSetFrameBooster(true) },
+                        enabled = !busy,
+                        label = { Text(stringResource(R.string.gos_game_gfi_on)) },
+                    )
+                }
+                if (!ipmActive || game.gfiEnabled) {
+                    Text(
+                        text = stringResource(R.string.gos_game_gfi_needs_ipm),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (!ipmActive && game.gfiEnabled) colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 

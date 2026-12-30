@@ -102,6 +102,10 @@ internal object GosParser {
         val resFlag = flags?.optJSONObject("resolution")
         val dfsFlag = flags?.optJSONObject("dfs")
         val siopFlag = flags?.optJSONObject("siop_mode")
+        val gfiFlag = flags?.optJSONObject("gfi")
+        val gfiUsingPkg = gfiFlag?.optBoolean("using_pkg_value", false) ?: false
+        val gfiUserOn = gfiFlag?.optBoolean("enabled_by_user", false) ?: false
+        val gfiPolicyOn = json.optBoolean("gfi_policy_enabled", false)
         return GosGamePolicy(
             packageName = packageName,
             appLabel = appLabel,
@@ -118,6 +122,9 @@ internal object GosParser {
                 if (json.has("custom_siop_mode")) json.optInt("custom_siop_mode", 1) else null,
             ),
             siopUsingPkgValue = siopFlag?.optBoolean("using_pkg_value", false) ?: false,
+            packagePerformanceMode = json.optInt("performance_mode", 1),
+            gfiUsingPkgValue = gfiUsingPkg,
+            gfiEnabled = (gfiUsingPkg && gfiUserOn) || gfiPolicyOn,
             allowMoreHeatValue = json.optInt("allow_more_heat_value", 0),
             cpuMaxLevel = json.optInt("cpu_max_level", 4).coerceIn(1, 4),
             gpuMaxLevel = json.optInt("gpu_max_level", 4).coerceIn(1, 4),
@@ -431,19 +438,28 @@ class GosBridge(
     }
 
     suspend fun setGameFpsCap(packageName: String, fps: Float?): ActionResult {
+        // Samsung DFS (custom_dfs_mode=4) is strictly a downward limiter (20..60 FPS in Game Booster).
+        // For uncapped / native 120 Hz, DFS must be OFF (custom_dfs_mode=1, using_pkg_value=false).
+        val capActive = fps != null && fps < 119.5f
         val dfsFlag = JSONObject()
             .put("enabled_by_user", true)
-            .put("using_pkg_value", fps != null)
+            .put("using_pkg_value", capActive)
         val payload = JSONObject()
             .put("package_name", packageName)
             .put("feature_flags", JSONObject().put("dfs", dfsFlag))
-        if (fps != null) {
-            payload.put("custom_dfs_value", fps.coerceIn(1f, 120f).toDouble())
+        if (capActive) {
+            payload.put("custom_dfs_value", fps!!.coerceIn(20f, 60f).toDouble())
             payload.put("custom_dfs_mode", 4)
         } else {
+            payload.put("custom_dfs_value", 120.0)
             payload.put("custom_dfs_mode", 1)
         }
-        return callGos("set_package_data", payload, reloadPkg = packageName)
+        return callGos(
+            command = "set_package_data",
+            payload = payload,
+            reloadPkg = packageName,
+            successMessage = if (capActive) "FPS cap set to ${fps!!.toInt()} FPS." else "DFS cap disabled (uncapped native refresh).",
+        )
     }
 
     suspend fun setGameSiopMode(packageName: String, mode: GosSiopMode?): ActionResult {
@@ -455,8 +471,79 @@ class GosBridge(
             .put("feature_flags", JSONObject().put("siop_mode", siopFlag))
         if (mode != null) {
             payload.put("custom_siop_mode", mode.wireValue)
+        } else {
+            payload.put("sync_global_performance_mode", true)
         }
         return callGos("set_package_data", payload, reloadPkg = packageName)
+    }
+
+    suspend fun setGameFrameBooster(packageName: String, enabled: Boolean): ActionResult {
+        val gfiFlag = JSONObject()
+            .put("enabled_by_user", enabled)
+            .put("using_pkg_value", enabled)
+        val gfiPolicyJson = if (enabled) {
+            """{"enabled":true,"mode":"retime","smart_delay":true,"target_dfs":60,"game_fps_limit":60,"dfs_offset":{"enabled":true,"value":10,"smoothness":0.8,"minimum":15,"maximum":60},"gfps_offset":{"enabled":false}}"""
+        } else {
+            """{"enabled":false}"""
+        }
+        val payload = JSONObject()
+            .put("package_name", packageName)
+            .put("gfi_policy", gfiPolicyJson)
+            .put("feature_flags", JSONObject().put("gfi", gfiFlag))
+        return callGos(
+            command = "set_package_data",
+            payload = payload,
+            reloadPkg = packageName,
+            successMessage = if (enabled) "Frame booster (GFI retime) enabled — restart game to apply." else "Frame booster disabled.",
+        )
+    }
+
+    suspend fun applyPowerPreset(withFrameBooster: Boolean): ActionResult {
+        fun flag(on: Boolean, overrideForced: Boolean = false) = JSONObject()
+            .put("enabled_by_user", on)
+            .put("override_forced", overrideForced)
+
+        val flags = JSONObject()
+            .put("ipm", flag(on = withFrameBooster, overrideForced = !withFrameBooster))
+            .put("gfi", flag(on = withFrameBooster))
+            .put("auto_control", flag(on = false, overrideForced = true))
+            .put("allow_more_heat", flag(on = true))
+            .put("launch_boost", flag(on = true))
+            .put("resume_boost", flag(on = true))
+            .put("tsp", flag(on = true))
+            .put("boost_touch", flag(on = true))
+            .put("vrr", flag(on = true))
+            .put("iff", flag(on = true))
+            .put("external_sdk", flag(on = true))
+            .put("clear_bg_process", flag(on = true))
+            .put("gallery_cmh_stop", flag(on = true))
+            .put("md_switch_wifi", flag(on = true))
+            .put("resolution", flag(on = true))
+            .put("dfs", flag(on = true))
+            .put("siop_mode", flag(on = true))
+
+        val payload = JSONObject()
+            .put("siop_mode", GosSiopMode.PERFORMANCE.wireValue)
+            .put("allow_more_heat_value", 30)
+            .put("feature_flags", flags)
+
+        val preSync = """
+            settings put secure allow_more_heat_value 30 2>/dev/null || true
+            settings put secure game_auto_temperature_control 0 2>/dev/null || true
+        """.trimIndent()
+
+        val msg = if (withFrameBooster) {
+            "Applied Max + Frame Booster (Performance, +3°C, TSP/Launch/IFF boosts, SPA + GFI ON)."
+        } else {
+            "Applied Max Performance (Performance, +3°C, Auto Temp OFF, SPA/IPM OFF, TSP/Launch/IFF boosts ON)."
+        }
+        return callGos(
+            command = "set_global_data",
+            payload = payload,
+            preSyncCmd = preSync,
+            reloadForegroundGame = true,
+            successMessage = msg,
+        )
     }
 
     suspend fun toggleGlobalFeatureFlag(flag: GosFeatureFlag): ActionResult {
