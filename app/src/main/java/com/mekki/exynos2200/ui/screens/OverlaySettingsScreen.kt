@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,7 +66,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -196,7 +196,6 @@ internal fun OverlaySettingsScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val config by OverlayPreferences.observe(context).collectAsStateWithLifecycle()
     val liveSnapshot by SharedPowerTelemetry.latest.collectAsStateWithLifecycle()
     val diagnostics by OverlayDiagnostics.state.collectAsStateWithLifecycle()
@@ -255,8 +254,6 @@ internal fun OverlaySettingsScreen(
         onPauseOrDispose { }
     }
 
-    val nudgeStepPx = with(density) { 12.dp.roundToPx().coerceAtLeast(1) }
-
     OverlaySettingsContent(
         config = config,
         liveSnapshot = liveSnapshot,
@@ -285,8 +282,8 @@ internal fun OverlaySettingsScreen(
         onRequestPromotedPermission = {
             TelemetryOverlayController.openPromotedNotificationSettings(context)
         },
-        onNudgePosition = { dxDir, dyDir ->
-            TelemetryOverlayController.nudgePosition(context, dxDir * nudgeStepPx, dyDir * nudgeStepPx)
+        onNudgePosition = { dxPx, dyPx ->
+            TelemetryOverlayController.nudgePosition(context, dxPx, dyPx)
         },
         onResetPosition = {
             val reset = OverlayPreferences.resetPosition(context)
@@ -308,7 +305,7 @@ internal fun OverlaySettingsContent(
     onRequestOverlayPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestPromotedPermission: () -> Unit,
-    onNudgePosition: (dxDir: Int, dyDir: Int) -> Unit,
+    onNudgePosition: (dxPx: Int, dyPx: Int) -> Unit,
     onResetPosition: () -> Unit,
     initialExpandedGroups: Set<String> = emptySet(),
     diagnostics: OverlayDiagSnapshot = OverlayDiagSnapshot(),
@@ -347,6 +344,7 @@ internal fun OverlaySettingsContent(
     var appearanceExpanded by rememberSaveable { mutableStateOf("appearance" in initialExpandedGroups) }
     var placementExpanded by rememberSaveable { mutableStateOf("placement" in initialExpandedGroups) }
     var efficiencyExpanded by rememberSaveable { mutableStateOf("efficiency" in initialExpandedGroups) }
+    var nudgeStepPx by rememberSaveable { mutableIntStateOf(2) }
 
     Scaffold(
         topBar = {
@@ -722,13 +720,26 @@ internal fun OverlaySettingsContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(1, 2, 8, 24).forEach { step ->
+                        FilterChip(
+                            selected = nudgeStepPx == step,
+                            onClick = { nudgeStepPx = step },
+                            label = { Text(stringResource(R.string.overlay_nudge_step_px, step)) },
+                            modifier = Modifier.testTag("overlay-nudge-step-$step"),
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     FilledTonalIconButton(
-                        onClick = { onNudgePosition(0, -1) },
+                        onClick = { onNudgePosition(0, -nudgeStepPx) },
                         modifier = Modifier.testTag("overlay-nudge-up"),
                     ) {
                         Icon(
@@ -737,11 +748,11 @@ internal fun OverlaySettingsContent(
                         )
                     }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FilledTonalIconButton(
-                            onClick = { onNudgePosition(-1, 0) },
+                            onClick = { onNudgePosition(-nudgeStepPx, 0) },
                             modifier = Modifier.testTag("overlay-nudge-left"),
                         ) {
                             Icon(
@@ -749,8 +760,14 @@ internal fun OverlaySettingsContent(
                                 contentDescription = stringResource(R.string.overlay_cd_nudge_left),
                             )
                         }
+                        Text(
+                            text = stringResource(R.string.overlay_nudge_step_center, nudgeStepPx),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                         FilledTonalIconButton(
-                            onClick = { onNudgePosition(1, 0) },
+                            onClick = { onNudgePosition(nudgeStepPx, 0) },
                             modifier = Modifier.testTag("overlay-nudge-right"),
                         ) {
                             Icon(
@@ -760,7 +777,7 @@ internal fun OverlaySettingsContent(
                         }
                     }
                     FilledTonalIconButton(
-                        onClick = { onNudgePosition(0, 1) },
+                        onClick = { onNudgePosition(0, nudgeStepPx) },
                         modifier = Modifier.testTag("overlay-nudge-down"),
                     ) {
                         Icon(
