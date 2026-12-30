@@ -31,6 +31,12 @@
     <string name="preset_gaming_high_fps_summary">High-FPS gaming clocks with priority lanes. Raises the heat threshold by 6°C.</string>
     <string name="preset_maximum_name">Maximum</string>
     <string name="preset_maximum_summary">Full clocks and thermal bypass. Stops at 48°C battery or 105°C chip. Charging guard at 45°C.</string>
+    <string name="preset_sd_light_summary">Snapdragon efficiency ceilings with WALT and Samsung Light mode. Coolest daily battery.</string>
+    <string name="preset_sd_daily_summary">Balanced WALT ceilings below the voltage knee with CPU and GPU priority lanes.</string>
+    <string name="preset_sd_daily_heavy_summary">Higher multitasking WALT ceilings with CPU and GPU priority lanes.</string>
+    <string name="preset_sd_gaming_sustained_summary">Sustained 60 FPS ceilings below Qualcomm LMH throttling, with priority lanes and +6°C SDHMS.</string>
+    <string name="preset_sd_gaming_high_fps_summary">High-FPS WALT and Adreno ceilings with priority lanes and +6°C SDHMS headroom.</string>
+    <string name="preset_sd_maximum_summary">Full Snapdragon CPU and Adreno clocks with priority lanes and thermal guardrails.</string>
     <string name="preset_generic_cool_name">Cool</string>
     <string name="preset_generic_cool_summary">Lower clock ceilings</string>
     <string name="preset_generic_balanced_name">Balanced</string>

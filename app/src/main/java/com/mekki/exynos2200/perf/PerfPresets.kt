@@ -18,7 +18,12 @@ object PerfPresets {
         if (clusters.isEmpty() || clusters.any { it.frequenciesKhz.none { f -> f > 0L } }) return emptyList()
 
         val exynos = exynos2200Presets(clusters, state.gpu)
-        return exynos.ifEmpty { genericPresets(clusters, state.gpu) }
+        if (exynos.isNotEmpty()) return exynos
+
+        val snapdragon = snapdragonSamsungPresets(clusters, state.gpu, state)
+        if (snapdragon.isNotEmpty()) return snapdragon
+
+        return genericPresets(clusters, state.gpu)
     }
 
     fun exynos2200Presets(clusters: List<PerfCluster>, gpu: PerfGpuControl?): List<PerfPreset> {
@@ -212,6 +217,246 @@ object PerfPresets {
         }
     }
 
+    /**
+     * Universal One UI Snapdragon presets (8 Gen 2 / S23U, 8 Gen 3 / S24U, 8 Elite / S25U, and
+     * other multi-cluster Qualcomm KGSL + WALT Samsung devices). Scales by real cluster OPP tables
+     * so sustained ceilings stay below Qualcomm's ~85°C LMH knee while HyPer priority lanes keep
+     * SDHMS from collapsing CPU/GPU clocks.
+     */
+    fun snapdragonSamsungPresets(
+        clusters: List<PerfCluster>,
+        gpu: PerfGpuControl?,
+        state: ExynosPerfUiState,
+    ): List<PerfPreset> {
+        if (!state.samsung.isSamsung) return emptyList()
+        val kgsl = gpu?.takeIf { it.kind == "kgsl" && it.frequencies.any { f -> f > 0L } } ?: return emptyList()
+        if (clusters.size < 2) return emptyList()
+
+        fun stepNearestBelow(table: List<Long>, fraction: Double): Long {
+            val sorted = table.filter { it > 0L }.distinct().sorted()
+            if (sorted.isEmpty()) return 0L
+            if (fraction >= 0.999) return sorted.last()
+            val target = sorted.last() * fraction
+            return sorted.lastOrNull { it <= target } ?: sorted.first()
+        }
+
+        fun pickCpuGov(cluster: PerfCluster): String? {
+            val allowed = PerfGovernorGuard.allowedGovernors(cluster)
+            return listOf("walt", "schedutil", "energy_step", "energy_aware", "ondemand")
+                .firstOrNull { it in allowed }
+                ?: allowed.firstOrNull { it !in setOf("performance", "powersave", "userspace") }
+                ?: allowed.firstOrNull()
+        }
+
+        val gpuGov = listOf("msm-adreno-tz", "simple_ondemand")
+            .firstOrNull { it in kgsl.governors }
+            ?: kgsl.governors.firstOrNull()
+            ?: return emptyList()
+        val gpuMinRaw = kgsl.frequencies.filter { it > 0L }.minOrNull() ?: return emptyList()
+        val cpuCeilingsKhz = state.priorities[PriorityResource.CPU_UFC]?.ceilingsKhz
+            ?.filter { it > 0 }?.map { it.toLong() }?.takeIf { it.isNotEmpty() }
+            ?: clusters.last().frequenciesKhz
+        val gpuCeilingsKhz = state.priorities[PriorityResource.GPU]?.ceilingsKhz
+            ?.filter { it > 0 }?.map { it.toLong() }?.takeIf { it.isNotEmpty() }
+            ?: kgsl.frequencies.filter { it > 0L }.map { if (kgsl.hzMultiplier <= 1L) it / 1000L else it }
+        val littleHeadroomSupported = state.priorities[PriorityResource.LITTLE_HEADROOM]?.supported == true
+
+        data class SdSpec(
+            val id: String,
+            @StringRes val nameRes: Int,
+            @StringRes val summaryRes: Int,
+            val smallRatio: Double,
+            val midRatio: Double,
+            val primeRatio: Double,
+            val gpuMaxRatio: Double,
+            val cpuPriorityRatio: Double?,
+            val gpuPriority: Boolean,
+            val littleHeadroom: Boolean,
+            val samsungLight: Boolean,
+            val samsungProcessing: SamsungProcessingLevel,
+            val sdhmsGamingBoost: Boolean,
+            val thermalBypassActive: Boolean,
+        )
+
+        val specs = listOf(
+            SdSpec(
+                id = "builtin:snapdragon-light",
+                nameRes = R.string.preset_light_name,
+                summaryRes = R.string.preset_sd_light_summary,
+                smallRatio = 0.78,
+                midRatio = 0.60,
+                primeRatio = 0.56,
+                gpuMaxRatio = 0.56,
+                cpuPriorityRatio = null,
+                gpuPriority = false,
+                littleHeadroom = false,
+                samsungLight = true,
+                samsungProcessing = SamsungProcessingLevel.OPTIMIZED,
+                sdhmsGamingBoost = false,
+                thermalBypassActive = false,
+            ),
+            SdSpec(
+                id = "builtin:snapdragon-daily",
+                nameRes = R.string.preset_daily_name,
+                summaryRes = R.string.preset_sd_daily_summary,
+                smallRatio = 0.85,
+                midRatio = 0.70,
+                primeRatio = 0.68,
+                gpuMaxRatio = 0.67,
+                cpuPriorityRatio = 0.85,
+                gpuPriority = true,
+                littleHeadroom = true,
+                samsungLight = false,
+                samsungProcessing = SamsungProcessingLevel.OPTIMIZED,
+                sdhmsGamingBoost = false,
+                thermalBypassActive = false,
+            ),
+            SdSpec(
+                id = "builtin:snapdragon-daily-heavy",
+                nameRes = R.string.preset_daily_heavy_name,
+                summaryRes = R.string.preset_sd_daily_heavy_summary,
+                smallRatio = 0.90,
+                midRatio = 0.79,
+                primeRatio = 0.78,
+                gpuMaxRatio = 0.78,
+                cpuPriorityRatio = 0.90,
+                gpuPriority = true,
+                littleHeadroom = true,
+                samsungLight = false,
+                samsungProcessing = SamsungProcessingLevel.HIGH,
+                sdhmsGamingBoost = false,
+                thermalBypassActive = false,
+            ),
+            SdSpec(
+                id = "builtin:snapdragon-gaming-sustained",
+                nameRes = R.string.preset_gaming_sustained_name,
+                summaryRes = R.string.preset_sd_gaming_sustained_summary,
+                smallRatio = 0.78,
+                midRatio = 0.65,
+                primeRatio = 0.56,
+                gpuMaxRatio = 0.86,
+                cpuPriorityRatio = 0.85,
+                gpuPriority = true,
+                littleHeadroom = true,
+                samsungLight = false,
+                samsungProcessing = SamsungProcessingLevel.HIGH,
+                sdhmsGamingBoost = true,
+                thermalBypassActive = false,
+            ),
+            SdSpec(
+                id = "builtin:snapdragon-gaming-high-fps",
+                nameRes = R.string.preset_gaming_high_fps_name,
+                summaryRes = R.string.preset_sd_gaming_high_fps_summary,
+                smallRatio = 0.90,
+                midRatio = 0.79,
+                primeRatio = 0.78,
+                gpuMaxRatio = 0.95,
+                cpuPriorityRatio = 0.90,
+                gpuPriority = true,
+                littleHeadroom = true,
+                samsungLight = false,
+                samsungProcessing = SamsungProcessingLevel.MAXIMUM,
+                sdhmsGamingBoost = true,
+                thermalBypassActive = false,
+            ),
+            SdSpec(
+                id = "builtin:snapdragon-maximum",
+                nameRes = R.string.preset_maximum_name,
+                summaryRes = R.string.preset_sd_maximum_summary,
+                smallRatio = 1.0,
+                midRatio = 1.0,
+                primeRatio = 1.0,
+                gpuMaxRatio = 1.0,
+                cpuPriorityRatio = 1.0,
+                gpuPriority = true,
+                littleHeadroom = true,
+                samsungLight = false,
+                samsungProcessing = SamsungProcessingLevel.MAXIMUM,
+                sdhmsGamingBoost = true,
+                thermalBypassActive = true,
+            ),
+        )
+
+        return specs.mapNotNull { spec ->
+            val values = linkedMapOf<String, String>()
+            clusters.forEachIndexed { index, cluster ->
+                val gov = pickCpuGov(cluster) ?: return@mapNotNull null
+                val ratio = when {
+                    index == 0 -> spec.smallRatio
+                    index == clusters.lastIndex -> spec.primeRatio
+                    else -> spec.midRatio
+                }
+                val maxKhz = stepNearestBelow(cluster.frequenciesKhz, ratio)
+                if (maxKhz <= 0L) return@mapNotNull null
+                values["${cluster.id}.governor"] = gov
+                values["${cluster.id}.max"] = perfMhz(maxKhz)
+            }
+
+            val gpuMaxRaw = stepNearestBelow(kgsl.frequencies, spec.gpuMaxRatio)
+            if (gpuMaxRaw <= 0L) return@mapNotNull null
+            values["gpu.governor"] = gpuGov
+            values["gpu.min"] = perfMhz(gpuMinRaw, kgsl.hzMultiplier)
+            values["gpu.max"] = perfMhz(gpuMaxRaw, kgsl.hzMultiplier)
+
+            if (littleHeadroomSupported) {
+                values["littleHeadroom.enabled"] = spec.littleHeadroom.toString()
+            }
+            if (spec.cpuPriorityRatio != null) {
+                val cpuPrioKhz = stepNearestBelow(cpuCeilingsKhz, spec.cpuPriorityRatio)
+                if (cpuPrioKhz > 0L) {
+                    values["cpuPriority.enabled"] = "true"
+                    values["cpuPriority.maximum"] = perfMhz(cpuPrioKhz)
+                }
+            } else {
+                values["cpuPriority.enabled"] = "false"
+            }
+            if (spec.gpuPriority) {
+                val gpuTargetKhz = if (kgsl.hzMultiplier <= 1L) gpuMaxRaw / 1000L else gpuMaxRaw
+                val gpuPrioKhz = gpuCeilingsKhz.sorted().lastOrNull { it <= gpuTargetKhz } ?: gpuCeilingsKhz.minOrNull()
+                if (gpuPrioKhz != null && gpuPrioKhz > 0L) {
+                    values["gpuPriority.enabled"] = "true"
+                    values["gpuPriority.maximum"] = perfMhz(gpuPrioKhz)
+                }
+            } else {
+                values["gpuPriority.enabled"] = "false"
+            }
+
+            values["samsung.lightProfile"] = spec.samsungLight.toString()
+            values["samsung.processing"] = spec.samsungProcessing.name
+            if (spec.sdhmsGamingBoost) {
+                values["sdhms.enabled"] = "true"
+                values["sdhms.thermalDeltaC"] = "6"
+                values["sdhms.releaseBrightness"] = "true"
+                values["sdhms.releaseCpuCaps"] = "true"
+                values["sdhms.releaseGpuCaps"] = "true"
+            }
+            if (state.thermalBypass.supported) {
+                values["thermalBypass.active"] = spec.thermalBypassActive.toString()
+                if (spec.thermalBypassActive) {
+                    values["thermalBypass.cpuTmu"] = "true"
+                    values["thermalBypass.gpuTmu"] = "true"
+                    values["thermalBypass.auxTmu"] = "false"
+                    values["thermalBypass.directLimits"] = "true"
+                    values["thermalBypass.watchdog"] = "true"
+                    values["thermalBypass.batLimitC"] = "48"
+                    values["thermalBypass.socLimitC"] = "105"
+                    values["thermalBypass.chargingGuard"] = "true"
+                    values["thermalBypass.chargingMaxC"] = "45"
+                }
+            }
+
+            PerfPreset(
+                id = spec.id,
+                name = appString(spec.nameRes),
+                summary = appString(spec.summaryRes),
+                values = values,
+                builtIn = true,
+                nameRes = spec.nameRes,
+                summaryRes = spec.summaryRes,
+            )
+        }
+    }
+
     private fun genericPresets(clusters: List<PerfCluster>, gpu: PerfGpuControl?): List<PerfPreset> {
         fun step(table: List<Long>, fraction: Double): Long {
             val sorted = table.filter { it > 0L }.sorted()
@@ -361,6 +606,7 @@ object PerfPresets {
                         key.startsWith("display.")
                     ) -> false
                 !state.samsung.isSamsung && key.startsWith("samsung.") -> false
+                !state.thermalBypass.supported && key.startsWith("thermalBypass.") -> false
                 expectTbOff && key.startsWith("thermalBypass.") && key != "thermalBypass.active" -> false
                 expectSdhmsOff && key.startsWith("sdhms.") && key != "sdhms.enabled" -> false
                 else -> true

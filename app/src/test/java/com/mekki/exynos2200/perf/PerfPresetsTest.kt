@@ -233,4 +233,129 @@ class PerfPresetsTest {
         assertTrue((rows.changes + rows.unchanged).none { it.id.endsWith("Priority") || it.id == "littleHeadroom" })
         assertTrue(rows.changes.none { it.warning })
     }
+
+    @Test
+    fun producesAllSixOneUiSnapdragonPresetsForS23UltraAndS25UltraTopologies() {
+        // S23 Ultra (SM-S918B / Snapdragon 8 Gen 2: 3 Silver + 4 Gold + 1 Prime, Adreno 740 KGSL)
+        val s23uState = ExynosPerfUiState(
+            module = ModuleStatus(installed = true, enabled = true),
+            samsung = SamsungControlsState(isSamsung = true),
+            clusters = listOf(
+                PerfCluster(
+                    id = "policy0", cores = "0 1 2", governor = "walt",
+                    governors = listOf("walt", "performance"), currentKhz = 1555200L, minKhz = 307200L,
+                    maxKhz = 2016000L, effectiveMaxKhz = 2016000L, requestedMaxKhz = null,
+                    frequenciesKhz = listOf(307200L, 1228800L, 1459200L, 1555200L, 1670400L, 1785600L, 1900800L, 2016000L),
+                    cflmWaltGuarded = true,
+                ),
+                PerfCluster(
+                    id = "policy3", cores = "3 4 5 6", governor = "walt",
+                    governors = listOf("walt", "performance"), currentKhz = 1785600L, minKhz = 499200L,
+                    maxKhz = 2803200L, effectiveMaxKhz = 2803200L, requestedMaxKhz = null,
+                    frequenciesKhz = listOf(499200L, 1536000L, 1651200L, 1785600L, 1920000L, 2054400L, 2188800L, 2457600L, 2803200L),
+                    cflmWaltGuarded = true,
+                ),
+                PerfCluster(
+                    id = "policy7", cores = "7", governor = "walt",
+                    governors = listOf("walt", "performance"), currentKhz = 1843200L, minKhz = 595200L,
+                    maxKhz = 3360000L, effectiveMaxKhz = 3360000L, requestedMaxKhz = null,
+                    frequenciesKhz = listOf(595200L, 1593600L, 1843200L, 2227200L, 2592000L, 2841600L, 2956800L, 3360000L),
+                    cflmWaltGuarded = true,
+                ),
+            ),
+            gpu = PerfGpuControl(
+                kind = "kgsl", path = "/sys/class/kgsl/kgsl-3d0/devfreq", hzMultiplier = 1L,
+                governor = "msm-adreno-tz", governors = listOf("msm-adreno-tz", "performance"),
+                current = 475_000_000L, min = 124_800_000L, max = 719_000_000L,
+                frequencies = listOf(
+                    124_800_000L, 220_000_000L, 295_000_000L, 348_000_000L,
+                    401_000_000L, 475_000_000L, 550_000_000L, 615_000_000L, 680_000_000L, 719_000_000L,
+                ),
+            ),
+            priorities = mapOf(
+                PriorityResource.CPU_UFC to PriorityLaneState(
+                    resource = PriorityResource.CPU_UFC,
+                    supported = true,
+                    ceilingsKhz = listOf(1843200, 2227200, 2592000, 2841600, 2956800, 3360000),
+                ),
+                PriorityResource.GPU to PriorityLaneState(
+                    resource = PriorityResource.GPU,
+                    supported = true,
+                    ceilingsKhz = listOf(401000, 475000, 550000, 615000, 680000, 719000),
+                ),
+                PriorityResource.LITTLE_HEADROOM to PriorityLaneState(
+                    resource = PriorityResource.LITTLE_HEADROOM,
+                    supported = false,
+                ),
+            ),
+        )
+
+        val s23uPresets = PerfPresets.builtInPresets(s23uState)
+        assertEquals(
+            listOf(
+                "builtin:snapdragon-light",
+                "builtin:snapdragon-daily",
+                "builtin:snapdragon-daily-heavy",
+                "builtin:snapdragon-gaming-sustained",
+                "builtin:snapdragon-gaming-high-fps",
+                "builtin:snapdragon-maximum",
+            ),
+            s23uPresets.map { it.id },
+        )
+
+        // All presets preserve WALT and never emit unsupported littleHeadroom on S23U.
+        s23uPresets.forEach { preset ->
+            assertEquals("walt", preset.values["policy0.governor"])
+            assertEquals("walt", preset.values["policy3.governor"])
+            assertEquals("walt", preset.values["policy7.governor"])
+            assertEquals("msm-adreno-tz", preset.values["gpu.governor"])
+            assertEquals("124.8", preset.values["gpu.min"])
+            assertTrue("littleHeadroom.enabled" !in preset.values)
+        }
+
+        val gamingSustained = s23uPresets.first { it.id == "builtin:snapdragon-gaming-sustained" }
+        assertEquals("1555.2", gamingSustained.values["policy0.max"])
+        assertEquals("1785.6", gamingSustained.values["policy3.max"])
+        assertEquals("1843.2", gamingSustained.values["policy7.max"])
+        assertEquals("615", gamingSustained.values["gpu.max"])
+        assertEquals("true", gamingSustained.values["cpuPriority.enabled"])
+        assertEquals("2841.6", gamingSustained.values["cpuPriority.maximum"])
+        assertEquals("true", gamingSustained.values["gpuPriority.enabled"])
+        assertEquals("615", gamingSustained.values["gpuPriority.maximum"])
+        assertEquals("true", gamingSustained.values["sdhms.enabled"])
+        assertEquals("6", gamingSustained.values["sdhms.thermalDeltaC"])
+
+        // S25 Ultra (Snapdragon 8 Elite: 2-cluster 6+2 Oryon, Adreno 830 KGSL)
+        val s25uState = s23uState.copy(
+            clusters = listOf(
+                PerfCluster(
+                    id = "policy0", cores = "0 1 2 3 4 5", governor = "walt",
+                    governors = listOf("walt", "performance"), currentKhz = 2745600L, minKhz = 748800L,
+                    maxKhz = 3532800L, effectiveMaxKhz = 3532800L, requestedMaxKhz = null,
+                    frequenciesKhz = listOf(748800L, 2400000L, 2745600L, 2995200L, 3168000L, 3532800L),
+                    cflmWaltGuarded = true,
+                ),
+                PerfCluster(
+                    id = "policy6", cores = "6 7", governor = "walt",
+                    governors = listOf("walt", "performance"), currentKhz = 2496000L, minKhz = 960000L,
+                    maxKhz = 4473600L, effectiveMaxKhz = 4473600L, requestedMaxKhz = null,
+                    frequenciesKhz = listOf(960000L, 2496000L, 3033600L, 3475200L, 4012800L, 4473600L),
+                    cflmWaltGuarded = true,
+                ),
+            ),
+            gpu = PerfGpuControl(
+                kind = "kgsl", path = "/sys/class/kgsl/kgsl-3d0/devfreq", hzMultiplier = 1L,
+                governor = "msm-adreno-tz", governors = listOf("msm-adreno-tz"),
+                current = 600_000_000L, min = 250_000_000L, max = 1_100_000_000L,
+                frequencies = listOf(250_000_000L, 600_000_000L, 730_000_000L, 850_000_000L, 940_000_000L, 1_040_000_000L, 1_100_000_000L),
+            ),
+            priorities = emptyMap(),
+        )
+        val s25uPresets = PerfPresets.builtInPresets(s25uState)
+        assertEquals(6, s25uPresets.size)
+        val s25Daily = s25uPresets.first { it.id == "builtin:snapdragon-daily" }
+        assertEquals("2995.2", s25Daily.values["policy0.max"])
+        assertEquals("3033.6", s25Daily.values["policy6.max"])
+        assertEquals("730", s25Daily.values["gpu.max"])
+    }
 }
