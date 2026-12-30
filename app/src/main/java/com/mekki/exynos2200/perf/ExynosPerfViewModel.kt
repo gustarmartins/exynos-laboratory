@@ -2352,8 +2352,14 @@ class ExynosPerfViewModel(
         gosJob = viewModelScope.launch {
             gosMutex.withLock {
                 _state.update { it.copy(gos = it.gos.copy(loading = true, error = null)) }
-                val next = withContext(Dispatchers.IO) { gosBridge.readState() }
-                _state.update { it.copy(gos = next.copy(loading = false)) }
+                try {
+                    val next = withContext(Dispatchers.IO) { gosBridge.readState() }
+                    _state.update { it.copy(gos = next.copy(loading = false)) }
+                } finally {
+                    _state.update { cur ->
+                        if (cur.gos.loading) cur.copy(gos = cur.gos.copy(loading = false)) else cur
+                    }
+                }
             }
         }
     }
@@ -2369,23 +2375,31 @@ class ExynosPerfViewModel(
             )
         }
         viewModelScope.launch {
-            gosMutex.withLock {
-                val res = withContext(Dispatchers.IO) { block() }
-                val fresh = withContext(Dispatchers.IO) { gosBridge.readState() }
-                val fb = if (!res.ok) {
-                    ControlFeedback(res.message, isError = true)
-                } else {
-                    ControlFeedback(appString(R.string.gos_updated), isError = false)
+            try {
+                gosMutex.withLock {
+                    val res = withContext(Dispatchers.IO) { block() }
+                    val fresh = withContext(Dispatchers.IO) { gosBridge.readState() }
+                    val successText = res.message.trim().takeIf { it.isNotEmpty() && !it.startsWith("{") }
+                        ?: appString(R.string.gos_updated)
+                    val fb = if (!res.ok) {
+                        ControlFeedback(res.message, isError = true)
+                    } else {
+                        ControlFeedback(successText, isError = false)
+                    }
+                    _state.update { cur ->
+                        cur.copy(
+                            gos = fresh.copy(loading = false),
+                            busyControls = cur.busyControls - controlKey,
+                            feedback = cur.feedback + (controlKey to fb),
+                            recentLog = (cur.recentLog + "[$controlKey] ${if (res.ok) successText else res.message}").takeLast(12),
+                        )
+                    }
+                    scheduleFeedbackAutoDismiss(controlKey, fb)
                 }
+            } finally {
                 _state.update { cur ->
-                    cur.copy(
-                        gos = fresh.copy(loading = false),
-                        busyControls = cur.busyControls - controlKey,
-                        feedback = cur.feedback + (controlKey to fb),
-                        recentLog = (cur.recentLog + "[$controlKey] ${if (res.ok) "OK" else res.message}").takeLast(12),
-                    )
+                    if (controlKey in cur.busyControls) cur.copy(busyControls = cur.busyControls - controlKey) else cur
                 }
-                scheduleFeedbackAutoDismiss(controlKey, fb)
             }
         }
     }

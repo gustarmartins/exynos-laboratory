@@ -1,8 +1,13 @@
 package com.mekki.exynos2200.gos
 
 import android.util.Base64
+import com.mekki.exynos2200.root.CommandResult
+import com.mekki.exynos2200.root.RootCommandRunner
+import com.mekki.exynos2200.root.ShellLane
+import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.nio.charset.StandardCharsets
 import kotlin.test.Test
@@ -39,7 +44,7 @@ class GosBridgeTest {
     }
 
     @Test
-    fun parsesSnapshotAndPrioritizesDownscaledAndCappedGamesFirst() {
+    fun parsesSnapshotAndKeepsStableAlphabeticalOrderWhenGamesAreModified() {
         val snapshot = """
             {
               "global": {
@@ -139,25 +144,25 @@ class GosBridgeTest {
         assertEquals(listOf(120f, 120f, 120f, 30f), global.eachModeDfs)
 
         assertEquals(3, games.size)
-        // Downscaled/capped games come before Alpha Clean even alphabetically.
-        assertEquals("Genshin Impact", games[0].appLabel)
-        assertTrue(games[0].isDownscaled)
-        assertTrue(games[0].isGosForcedDownscale)
-        assertFalse(games[0].isUserCustomDownscale)
+        // Stable alphabetical order by display label so modifying a game never jumps it out of view.
+        assertEquals("Alpha Clean", games[0].appLabel)
+        assertFalse(games[0].isDownscaled)
         assertFalse(games[0].isFpsCapped)
-        assertEquals(61.48f, games[0].effectiveDssPercent, 0.01f)
 
-        assertEquals("osu!lazer", games[1].appLabel)
+        assertEquals("Genshin Impact", games[1].appLabel)
         assertTrue(games[1].isDownscaled)
-        assertFalse(games[1].isGosForcedDownscale)
-        assertTrue(games[1].isUserCustomDownscale)
-        assertTrue(games[1].isFpsCapped)
-        assertEquals(20f, games[1].effectiveFpsCap, 0.01f)
-        assertEquals(GosSiopMode.BALANCED, games[1].customSiopMode)
+        assertTrue(games[1].isGosForcedDownscale)
+        assertFalse(games[1].isUserCustomDownscale)
+        assertFalse(games[1].isFpsCapped)
+        assertEquals(61.48f, games[1].effectiveDssPercent, 0.01f)
 
-        assertEquals("Alpha Clean", games[2].appLabel)
-        assertFalse(games[2].isDownscaled)
-        assertFalse(games[2].isFpsCapped)
+        assertEquals("osu!lazer", games[2].appLabel)
+        assertTrue(games[2].isDownscaled)
+        assertFalse(games[2].isGosForcedDownscale)
+        assertTrue(games[2].isUserCustomDownscale)
+        assertTrue(games[2].isFpsCapped)
+        assertEquals(20f, games[2].effectiveFpsCap, 0.01f)
+        assertEquals(GosSiopMode.BALANCED, games[2].customSiopMode)
     }
 
     @Test
@@ -167,5 +172,42 @@ class GosBridgeTest {
         val stdout = "noise line\nGOS_OK:$b64\ntrailing"
         assertEquals(raw, GosParser.extractIpcPayload(stdout))
         assertEquals("bindService returned false", GosParser.extractIpcError("", "GOS_ERR:bindService returned false\n"))
+    }
+
+    @Test
+    fun allowMoreHeatWritesSecureSettingBeforeGosSyncAndToggleReportsHumanLabel() = runBlocking {
+        val executed = mutableListOf<String>()
+        val okReply = Base64.encodeToString("""{"successful":true}""".toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        val fakeRunner = object : RootCommandRunner {
+            override suspend fun hasRoot() = true
+            override suspend fun run(command: String): CommandResult {
+                executed += command
+                return CommandResult(0, "GOS_OK:$okReply\n", "")
+            }
+            override suspend fun run(lane: ShellLane, command: String): CommandResult = run(command)
+        }
+        val bridge = GosBridge(RuntimeEnvironment.getApplication(), fakeRunner)
+
+        val heatRes = bridge.setAllowMoreHeat(true)
+        assertTrue(heatRes.ok)
+        assertTrue(heatRes.message.contains("+3°C"))
+        val heatCmd = executed.last()
+        val secureIdx = heatCmd.indexOf("settings put secure allow_more_heat_value 30")
+        val syncIdx = heatCmd.indexOf("MainIntentService --ei type 9")
+        assertTrue(secureIdx in 0 until syncIdx, "Secure setting must be written before GOS sync/reload")
+        assertTrue(heatCmd.contains("GameIntentService --ei type 1"), "Should reload foreground game live")
+
+        val toggleRes = bridge.toggleGlobalFeatureFlag(
+            GosFeatureFlag(
+                name = "ipm",
+                available = true,
+                forced = true,
+                inherited = false,
+                enabledByServer = true,
+                enabledByUser = false,
+            ),
+        )
+        assertTrue(toggleRes.ok)
+        assertEquals("ipm → OFF", toggleRes.message)
     }
 }

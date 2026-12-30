@@ -152,9 +152,8 @@ internal object GosParser {
             }
         }
         games.sortWith(
-            compareByDescending<GosGamePolicy> { it.isGosForcedDownscale }
-                .thenByDescending { it.isUserCustomDownscale || it.isFpsCapped || it.siopUsingPkgValue }
-                .thenBy { it.appLabel.lowercase() },
+            compareBy<GosGamePolicy> { it.appLabel.lowercase() }
+                .thenBy { it.packageName.lowercase() },
         )
         return global to games
     }
@@ -203,9 +202,13 @@ class GosBridge(
         fi
     """.trimIndent()
 
+    private val sgmPackageAwk =
+        "awk '/Package Data in SGM/{f=1} /SecGameFamily:|App Category/{if(f) exit} f{print}'"
+
     private fun writeDbAndSyncCommand(
         command: String,
         payloadB64: String,
+        preSyncCmd: String? = null,
         reloadPkg: String? = null,
         reloadForegroundGame: Boolean = false,
     ): String {
@@ -220,7 +223,7 @@ class GosBridge(
             """.trimIndent()
             reloadForegroundGame -> """
                 FG_PKG=${'$'}(dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity | sed -n 's/.* u[0-9][0-9]* \([^\/ ]*\)\/.*/\1/p')
-                if [ -n "${'$'}FG_PKG" ] && dumpsys gamemanager 2>/dev/null | head -n 120 | grep -Fq " ${'$'}FG_PKG"; then
+                if [ -n "${'$'}FG_PKG" ] && dumpsys gamemanager 2>/dev/null | $sgmPackageAwk | grep -Fq " ${'$'}FG_PKG"; then
                     am startservice -n com.samsung.android.game.gos/.service.GameIntentService --ei type 1 --es pkgName "${'$'}FG_PKG" >/dev/null 2>&1 || true
                     sleep 0.15
                     am startservice -n com.samsung.android.game.gos/.service.GameIntentService --ei type 0 --es pkgName "${'$'}FG_PKG" >/dev/null 2>&1 || true
@@ -238,6 +241,7 @@ class GosBridge(
             if [ -n "${'$'}OWNER" ]; then
                 chown "${'$'}OWNER" "${'$'}DB"* 2>/dev/null || true
             fi
+            ${preSyncCmd.orEmpty()}
             am startservice -n com.samsung.android.game.gos/.service.MainIntentService --ei type 9 >/dev/null 2>&1 || true
             $reloadSnippet
             sleep 0.45
@@ -284,7 +288,7 @@ class GosBridge(
             appendLine("echo '===MOREHEAT==='")
             appendLine("settings get secure allow_more_heat_value 2>/dev/null || true")
             appendLine("echo '===SGM==='")
-            appendLine("dumpsys gamemanager 2>/dev/null | head -n 120 || true")
+            appendLine("dumpsys gamemanager 2>/dev/null | $sgmPackageAwk || true")
         }
         val res = runner.run(ShellLane.CONTROL, cmd)
         val out = res.stdout
@@ -342,8 +346,10 @@ class GosBridge(
     private suspend fun callGos(
         command: String,
         payload: JSONObject,
+        preSyncCmd: String? = null,
         reloadPkg: String? = null,
         reloadForegroundGame: Boolean = false,
+        successMessage: String? = null,
     ): ActionResult {
         val b64 = Base64.encodeToString(payload.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
         val res = runner.run(
@@ -351,6 +357,7 @@ class GosBridge(
             writeDbAndSyncCommand(
                 command = command,
                 payloadB64 = b64,
+                preSyncCmd = preSyncCmd,
                 reloadPkg = reloadPkg,
                 reloadForegroundGame = reloadForegroundGame,
             ),
@@ -366,7 +373,7 @@ class GosBridge(
             val comment = json.optString("comment", "").ifBlank { "GOS rejected $command." }
             return ActionResult.error(comment)
         }
-        return ActionResult.success(reply)
+        return ActionResult.success(successMessage ?: reply)
     }
 
     suspend fun setGlobalSiopMode(mode: GosSiopMode): ActionResult {
@@ -385,11 +392,13 @@ class GosBridge(
                     JSONObject().put("enabled_by_user", enabled),
                 ),
             )
-        val res = callGos("set_global_data", payload, reloadForegroundGame = true)
-        if (res.ok) {
-            runner.run(ShellLane.CONTROL, "settings put secure allow_more_heat_value $value")
-        }
-        return res
+        return callGos(
+            command = "set_global_data",
+            payload = payload,
+            preSyncCmd = "settings put secure allow_more_heat_value $value 2>/dev/null || true",
+            reloadForegroundGame = true,
+            successMessage = if (enabled) "Alternate thermal headroom (+3°C) enabled." else "Alternate thermal headroom turned off.",
+        )
     }
 
     suspend fun setAutoTempControl(mode: GosAutoTempMode): ActionResult {
@@ -434,7 +443,7 @@ class GosBridge(
         } else {
             payload.put("custom_dfs_mode", 1)
         }
-        return callGos("set_package_data", payload)
+        return callGos("set_package_data", payload, reloadPkg = packageName)
     }
 
     suspend fun setGameSiopMode(packageName: String, mode: GosSiopMode?): ActionResult {
@@ -462,6 +471,11 @@ class GosBridge(
             "feature_flags",
             JSONObject().put(flag.name, entry),
         )
-        return callGos("set_global_data", payload, reloadForegroundGame = true)
+        return callGos(
+            command = "set_global_data",
+            payload = payload,
+            reloadForegroundGame = true,
+            successMessage = "${flag.name} → ${if (nextEnabled) "ON" else "OFF"}",
+        )
     }
 }

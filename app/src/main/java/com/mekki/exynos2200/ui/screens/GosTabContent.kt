@@ -1,8 +1,10 @@
 package com.mekki.exynos2200.ui.screens
 
+import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -29,21 +34,30 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +65,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import com.mekki.exynos2200.R
 import com.mekki.exynos2200.gos.GosAutoTempMode
 import com.mekki.exynos2200.gos.GosFeatureFlag
@@ -61,8 +76,44 @@ import com.mekki.exynos2200.perf.ExynosPerfUiState
 import com.mekki.exynos2200.perf.ExynosPerfViewModel
 import com.mekki.exynos2200.perf.PriorityResource
 import com.mekki.exynos2200.ui.theme.LocalExynosColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private const val GOS_GAMES_COLLAPSED_LIMIT = 6
+
+private enum class GosGameFilter { ALL, MODIFIED, GOS_SCALED }
+
+private object GosAppIconCache {
+    private val cache = LruCache<String, ImageBitmap>(64)
+
+    fun get(packageName: String): ImageBitmap? = synchronized(cache) { cache.get(packageName) }
+
+    fun put(packageName: String, icon: ImageBitmap) = synchronized(cache) { cache.put(packageName, icon) }
+}
+
+@Composable
+private fun rememberGameIcon(packageName: String): ImageBitmap? {
+    val context = LocalContext.current
+    val cached = remember(packageName) { GosAppIconCache.get(packageName) }
+    val state = produceState(initialValue = cached, key1 = packageName) {
+        if (value != null) return@produceState
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                context.packageManager
+                    .getApplicationIcon(packageName)
+                    .toBitmap(width = 96, height = 96)
+                    .asImageBitmap()
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            GosAppIconCache.put(packageName, loaded)
+            value = loaded
+        }
+    }
+    return state.value
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -361,6 +412,48 @@ private fun GosGamesCard(
 ) {
     val colors = LocalExynosColors.current
     var expandedPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeFilterName by rememberSaveable { mutableStateOf(GosGameFilter.ALL.name) }
+    var showAllGames by rememberSaveable { mutableStateOf(false) }
+
+    val modifiedCount = remember(games) {
+        games.count { it.resolutionUsingPkgValue || it.dfsUsingPkgValue || it.siopUsingPkgValue }
+    }
+    val activeFilter = remember(activeFilterName, modifiedCount, downscaledCount) {
+        val requested = GosGameFilter.entries.firstOrNull { it.name == activeFilterName } ?: GosGameFilter.ALL
+        when {
+            requested == GosGameFilter.MODIFIED && modifiedCount == 0 -> GosGameFilter.ALL
+            requested == GosGameFilter.GOS_SCALED && downscaledCount == 0 -> GosGameFilter.ALL
+            else -> requested
+        }
+    }
+    val normalizedQuery = searchQuery.trim()
+    val filteredGames = remember(games, normalizedQuery, activeFilter) {
+        games.filter { g ->
+            val matchesFilter = when (activeFilter) {
+                GosGameFilter.ALL -> true
+                GosGameFilter.MODIFIED -> g.resolutionUsingPkgValue || g.dfsUsingPkgValue || g.siopUsingPkgValue
+                GosGameFilter.GOS_SCALED -> g.isGosForcedDownscale
+            }
+            if (!matchesFilter) return@filter false
+            if (normalizedQuery.isEmpty()) return@filter true
+            g.appLabel.contains(normalizedQuery, ignoreCase = true) ||
+                g.packageName.contains(normalizedQuery, ignoreCase = true)
+        }
+    }
+    val shouldCollapse = normalizedQuery.isEmpty() &&
+        activeFilter == GosGameFilter.ALL &&
+        !showAllGames &&
+        filteredGames.size > GOS_GAMES_COLLAPSED_LIMIT
+    val visibleGames = remember(filteredGames, shouldCollapse, expandedPkg) {
+        if (!shouldCollapse) {
+            filteredGames
+        } else {
+            val top = filteredGames.take(GOS_GAMES_COLLAPSED_LIMIT)
+            val open = expandedPkg?.let { pkg -> filteredGames.firstOrNull { it.packageName == pkg } }
+            if (open != null && top.none { it.packageName == open.packageName }) top + open else top
+        }
+    }
 
     GosSurfaceCard {
         Row(
@@ -399,14 +492,81 @@ private fun GosGamesCard(
             }
         }
 
+        if (games.size > 4) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                placeholder = { Text(stringResource(R.string.gos_games_search_placeholder)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(R.string.gos_games_search_clear),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                textStyle = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("gos-games-search"),
+            )
+        }
+
+        if (games.isNotEmpty() && (modifiedCount > 0 || downscaledCount > 0)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = activeFilter == GosGameFilter.ALL,
+                    onClick = { activeFilterName = GosGameFilter.ALL.name },
+                    label = { Text(stringResource(R.string.gos_games_filter_all, games.size)) },
+                )
+                if (modifiedCount > 0) {
+                    FilterChip(
+                        selected = activeFilter == GosGameFilter.MODIFIED,
+                        onClick = { activeFilterName = GosGameFilter.MODIFIED.name },
+                        label = { Text(stringResource(R.string.gos_games_filter_modified, modifiedCount)) },
+                    )
+                }
+                if (downscaledCount > 0) {
+                    FilterChip(
+                        selected = activeFilter == GosGameFilter.GOS_SCALED,
+                        onClick = { activeFilterName = GosGameFilter.GOS_SCALED.name },
+                        label = { Text(stringResource(R.string.gos_games_filter_scaled, downscaledCount)) },
+                    )
+                }
+            }
+        }
+
         if (games.isEmpty()) {
             Text(
                 text = stringResource(R.string.gos_games_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        } else if (visibleGames.isEmpty()) {
+            Text(
+                text = stringResource(R.string.gos_games_search_no_matches),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
-            games.forEachIndexed { idx, game ->
+            visibleGames.forEachIndexed { idx, game ->
                 if (idx > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 }
@@ -421,6 +581,24 @@ private fun GosGamesCard(
                     onSetFpsCap = { onSetFpsCap(game.packageName, it) },
                     onSetMode = { onSetMode(game.packageName, it) },
                 )
+            }
+
+            if (normalizedQuery.isEmpty() && activeFilter == GosGameFilter.ALL && filteredGames.size > GOS_GAMES_COLLAPSED_LIMIT) {
+                val hiddenCount = (filteredGames.size - visibleGames.size).coerceAtLeast(0)
+                TextButton(
+                    onClick = { showAllGames = !showAllGames },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gos-games-toggle-all"),
+                ) {
+                    Text(
+                        text = if (showAllGames) {
+                            stringResource(R.string.gos_games_show_fewer)
+                        } else {
+                            stringResource(R.string.gos_games_show_all, filteredGames.size, hiddenCount)
+                        },
+                    )
+                }
             }
         }
     }
@@ -438,6 +616,7 @@ private fun GosGameRow(
     onSetMode: (GosSiopMode?) -> Unit,
 ) {
     val colors = LocalExynosColors.current
+    val icon = rememberGameIcon(game.packageName)
     val dssLabel = if (game.effectiveDssPercent >= 99.5f) {
         "100"
     } else {
@@ -450,10 +629,38 @@ private fun GosGameRow(
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
                 .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = game.appLabel,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.SportsEsports,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
                     text = game.appLabel,
                     style = MaterialTheme.typography.bodyMedium,
@@ -461,76 +668,74 @@ private fun GosGameRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (game.appLabel != game.packageName) {
-                    Text(
-                        text = game.packageName,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val (resText, resBg, resFg) = when {
-                    game.isGosForcedDownscale -> Triple(
-                        stringResource(R.string.gos_game_res_gos_badge, dssLabel),
-                        colors.warning.copy(alpha = 0.18f),
-                        colors.warning,
-                    )
-                    game.isUserCustomDownscale -> Triple(
-                        stringResource(R.string.gos_game_res_custom_badge, dssLabel),
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    else -> Triple(
-                        stringResource(R.string.gos_game_res_badge, dssLabel),
-                        colors.success.copy(alpha = 0.14f),
-                        colors.success,
-                    )
-                }
-                GosBadge(text = resText, container = resBg, content = resFg)
-                if (game.siopUsingPkgValue) {
-                    val (modeBg, modeFg) = when (game.customSiopMode) {
-                        GosSiopMode.PERFORMANCE -> MaterialTheme.colorScheme.primaryContainer to
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        GosSiopMode.BALANCED -> MaterialTheme.colorScheme.secondaryContainer to
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        GosSiopMode.BATTERY_SAVER -> colors.warning.copy(alpha = 0.18f) to colors.warning
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val (resText, resBg, resFg) = when {
+                        game.isGosForcedDownscale -> Triple(
+                            stringResource(R.string.gos_game_res_gos_badge, dssLabel),
+                            colors.warning.copy(alpha = 0.18f),
+                            colors.warning,
+                        )
+                        game.isUserCustomDownscale -> Triple(
+                            stringResource(R.string.gos_game_res_custom_badge, dssLabel),
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        else -> Triple(
+                            stringResource(R.string.gos_game_res_badge, dssLabel),
+                            colors.success.copy(alpha = 0.14f),
+                            colors.success,
+                        )
                     }
-                    GosBadge(
-                        text = stringResource(game.customSiopMode.shortLabelRes),
-                        container = modeBg,
-                        content = modeFg,
-                    )
+                    GosBadge(text = resText, container = resBg, content = resFg)
+                    if (game.siopUsingPkgValue) {
+                        val (modeBg, modeFg) = when (game.customSiopMode) {
+                            GosSiopMode.PERFORMANCE -> MaterialTheme.colorScheme.primaryContainer to
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            GosSiopMode.BALANCED -> MaterialTheme.colorScheme.secondaryContainer to
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            GosSiopMode.BATTERY_SAVER -> colors.warning.copy(alpha = 0.18f) to colors.warning
+                        }
+                        GosBadge(
+                            text = stringResource(game.customSiopMode.shortLabelRes),
+                            container = modeBg,
+                            content = modeFg,
+                        )
+                    }
+                    if (game.isFpsCapped) {
+                        GosBadge(
+                            text = stringResource(R.string.gos_game_fps_badge, game.effectiveFpsCap.roundToInt()),
+                            container = colors.warning.copy(alpha = 0.18f),
+                            content = colors.warning,
+                        )
+                    }
                 }
-                if (game.isFpsCapped) {
-                    GosBadge(
-                        text = stringResource(R.string.gos_game_fps_badge, game.effectiveFpsCap.roundToInt()),
-                        container = colors.warning.copy(alpha = 0.18f),
-                        content = colors.warning,
-                    )
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
             }
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
 
         AnimatedVisibility(visible = expanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Text(
+                    text = game.packageName,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 // Resolution (DSS) quick chips
                 Text(
                     text = stringResource(R.string.gos_game_res_label),
@@ -806,9 +1011,9 @@ internal fun gosFeatureFlagInfo(name: String): Pair<String, String> = when (name
     "boost_touch" -> "Touch Input Booster" to
         "Triggers short CPU/GPU frequency boosts on touch events inside games (hardware-gated on some models)."
     "launch_boost" -> "Game Launch Boost" to
-        "Temporarily boosts CPU, GPU, and bus clocks during cold game startup to shorten loading screens."
+        "Pins CPU min, MIF memory bus min, and LPMDisable for 10s on cold game startup to shorten loading screens (does not touch GPU and respects your CPU ceilings)."
     "resume_boost" -> "Game Resume Boost" to
-        "Briefly boosts clocks and pauses SPA throttling right after returning to a running game."
+        "Applies a short CPU/bus floor boost when returning to an already-open game if a server or custom resumeBoostPolicy is configured (no-op when policy is empty)."
     "clear_bg_process" -> "Background Process Cleaner" to
         "Trims background apps when launching a game to free memory, keeping only recent LRU apps."
     "gallery_cmh_stop" -> "Pause Gallery CMH Indexing" to

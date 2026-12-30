@@ -32,6 +32,14 @@
     <string name="gos_auto_temp_both">Both</string>
     <string name="gos_games_title">Installed games (%1$d)</string>
     <string name="gos_games_empty">No games registered in GOS yet.</string>
+    <string name="gos_games_search_placeholder">Search games…</string>
+    <string name="gos_games_search_clear">Clear search</string>
+    <string name="gos_games_search_no_matches">No games match your filter.</string>
+    <string name="gos_games_filter_all">All (%1$d)</string>
+    <string name="gos_games_filter_modified">Modified (%1$d)</string>
+    <string name="gos_games_filter_scaled">GOS scaled (%1$d)</string>
+    <string name="gos_games_show_all">Show all %1$d games (+%2$d more)</string>
+    <string name="gos_games_show_fewer">Show fewer games</string>
     <string name="gos_games_downscaled_banner">%1$d game(s) are silently downscaled by GOS below 100%% (custom game resolutions are kept).</string>
     <string name="gos_unlock_all_native">Unlock 100% res</string>
     <string name="gos_game_res_badge">%1$s%% res</string>
