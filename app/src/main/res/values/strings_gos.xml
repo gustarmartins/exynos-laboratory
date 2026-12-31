@@ -49,6 +49,13 @@
     <string name="gos_presets_subtitle">One-tap feature bundles for Samsung GOS. Frame Booster requires SPA (ipm) on; Exynos Lab Priority lanes still outrank SPA clock caps.</string>
     <string name="gos_preset_max_perf">Max Performance</string>
     <string name="gos_preset_max_frame_boost">Max + Frame Booster</string>
+    <string name="gos_saved_reapply">Reapply saved (%1$d)</string>
+    <string name="gos_saved_clear">Clear saved</string>
+    <string name="gos_saved_boot_title">Reapply saved GOS prefs on boot</string>
+    <string name="gos_saved_boot_summary">Companion module replays your last saved GOS profile and feature-flag chips after reboot.</string>
+    <string name="gos_saved_boot_needs_module">Install the companion KSU module to replay saved GOS prefs on boot.</string>
+    <string name="gos_saved_reapplied">Reapplied %1$d saved GOS preference(s).</string>
+    <string name="gos_saved_cleared">Cleared saved GOS preferences.</string>
     <string name="gos_game_fps_badge">%1$d FPS</string>
     <string name="gos_game_fps_clamp_badge">DFS 60 clamp</string>
     <string name="gos_game_gfi_badge">Frame boost</string>

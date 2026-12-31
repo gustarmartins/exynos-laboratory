@@ -25,21 +25,21 @@ class PerfPresetsTest {
             val c4 = PerfCluster(
                 id = "policy4", cores = "4 5 6", governor = "energy_step",
                 governors = listOf("energy_step", "energy_aware", "schedutil"),
-                currentKhz = 1500000L, minKhz = 576000L, maxKhz = 2515000L, effectiveMaxKhz = 2016000L,
-                requestedMaxKhz = 2016000L,
-                frequenciesKhz = listOf(576000L, 1728000L, 1824000L, 1920000L, 2016000L, 2112000L, 2208000L, 2515000L),
+                currentKhz = 1500000L, minKhz = 576000L, maxKhz = 2515000L, effectiveMaxKhz = 1920000L,
+                requestedMaxKhz = 1920000L,
+                frequenciesKhz = listOf(576000L, 1440000L, 1632000L, 1728000L, 1824000L, 1920000L, 2016000L, 2112000L, 2208000L, 2515000L),
             )
             val c7 = PerfCluster(
                 id = "policy7", cores = "7", governor = "energy_step",
                 governors = listOf("energy_step", "energy_aware", "schedutil"),
-                currentKhz = 1800000L, minKhz = 576000L, maxKhz = 2803000L, effectiveMaxKhz = 2304000L,
-                requestedMaxKhz = 2304000L,
-                frequenciesKhz = listOf(576000L, 2016000L, 2112000L, 2208000L, 2304000L, 2400000L, 2515000L, 2707000L, 2803000L),
+                currentKhz = 1800000L, minKhz = 576000L, maxKhz = 2803000L, effectiveMaxKhz = 2112000L,
+                requestedMaxKhz = 2112000L,
+                frequenciesKhz = listOf(576000L, 1728000L, 1824000L, 1920000L, 2016000L, 2112000L, 2208000L, 2304000L, 2400000L, 2515000L, 2707000L, 2803000L),
             )
             val gpu = PerfGpuControl(
                 kind = "sgpu", path = "/sys/class/devfreq/16e00000.sgpu", hzMultiplier = 1000L,
                 governor = "sgpu_governor", governors = listOf("sgpu_governor"),
-                current = 500000L, min = 500000L, max = 903000L,
+                current = 500000L, min = 500000L, max = 1095000L,
                 frequencies = listOf(303000L, 404000L, 500000L, 711000L, 807000L, 903000L, 999000L, 1095000L, 1210000L, 1306000L),
             )
             return ExynosPerfUiState(
@@ -59,15 +59,13 @@ class PerfPresetsTest {
     }
 
     @Test
-    fun producesAllSixExynos2200PresetsWithoutGenericDuplicates() {
+    fun producesSimplifiedFourExynos2200PresetsWithoutGenericDuplicates() {
         val noMod = PerfPresets.builtInPresets(exynosState(moduleActive = false))
         val withMod = PerfPresets.builtInPresets(exynosState(moduleActive = true))
         val expectedIds = listOf(
             "builtin:exynos2200-light",
             "builtin:exynos2200-daily",
-            "builtin:exynos2200-daily-heavy",
             "builtin:exynos2200-gaming-sustained",
-            "builtin:exynos2200-gaming-high-fps",
             "builtin:exynos2200-maximum",
         )
         assertEquals(expectedIds, noMod.map { it.id })
@@ -76,28 +74,32 @@ class PerfPresetsTest {
         assertEquals("true", maxPreset.values["thermalBypass.active"])
         assertEquals("48", maxPreset.values["thermalBypass.batLimitC"])
         assertEquals("105", maxPreset.values["thermalBypass.socLimitC"])
+
         val lightPreset = withMod.first { it.id == "builtin:exynos2200-light" }
         assertEquals("true", lightPreset.values["samsung.lightProfile"])
         assertEquals("false", lightPreset.values["thermalBypass.active"])
         assertEquals("1728", lightPreset.values["policy0.max"])
+        assertEquals("1728", lightPreset.values["policy4.max"])
+        assertEquals("1728", lightPreset.values["policy7.max"])
         assertEquals("500", lightPreset.values["gpu.min"])
 
         val dailyPreset = withMod.first { it.id == "builtin:exynos2200-daily" }
         assertEquals("energy_step", dailyPreset.values["policy0.governor"])
         assertEquals("1728", dailyPreset.values["policy0.max"])
-        assertEquals("2016", dailyPreset.values["policy4.max"])
-        assertEquals("2304", dailyPreset.values["policy7.max"])
+        assertEquals("1920", dailyPreset.values["policy4.max"])
+        assertEquals("1920", dailyPreset.values["policy7.max"])
         assertEquals("500", dailyPreset.values["gpu.min"])
         assertEquals("903", dailyPreset.values["gpu.max"])
         assertEquals("true", dailyPreset.values["littleHeadroom.enabled"])
         assertEquals("2707", dailyPreset.values["cpuPriority.maximum"])
         assertEquals("903", dailyPreset.values["gpuPriority.maximum"])
 
-        val heavyPreset = withMod.first { it.id == "builtin:exynos2200-daily-heavy" }
-        assertEquals("energy_step", heavyPreset.values["policy0.governor"])
-        assertEquals("1728", heavyPreset.values["policy0.max"])
-        assertEquals("2208", heavyPreset.values["policy4.max"])
-        assertEquals("2400", heavyPreset.values["policy7.max"])
+        val gamingPreset = withMod.first { it.id == "builtin:exynos2200-gaming-sustained" }
+        assertEquals("energy_step", gamingPreset.values["policy0.governor"])
+        assertEquals("1728", gamingPreset.values["policy0.max"])
+        assertEquals("1920", gamingPreset.values["policy4.max"])
+        assertEquals("2112", gamingPreset.values["policy7.max"])
+        assertEquals("1095", gamingPreset.values["gpu.max"])
     }
 
     @Test
@@ -186,10 +188,10 @@ class PerfPresetsTest {
             ),
         )
         val diff = PresetDiff.of(preset, state)
-        assertEquals(listOf("policy0.max", "policy7.max", "cpu.governor", "gpu.range", "thermalBypass"), diff.changes.map { it.id })
-        assertTrue(diff.unchanged.map { it.id }.containsAll(listOf("policy4.max", "gpu.governor")))
+        assertEquals(listOf("policy0.max", "policy4.max", "policy7.max", "cpu.governor", "gpu.range", "thermalBypass"), diff.changes.map { it.id })
+        assertTrue(diff.unchanged.map { it.id }.contains("gpu.governor"))
         val gpu = diff.changes.first { it.id == "gpu.range" }
-        assertEquals(listOf("500", "903"), gpu.current)
+        assertEquals(listOf("500", "1095"), gpu.current)
         assertEquals(listOf("500", "999"), gpu.target)
         assertTrue(diff.thermalWarning)
         assertEquals("48", diff.changes.last().targetOf("thermalBypass.batLimitC"))
@@ -204,7 +206,7 @@ class PerfPresetsTest {
         )
         val asks = PerfPresets.builtInPresets(ui).filter { PerfPresets.PROCESSING_SUPPORT in PerfPresets.withProcessingSupport(it, ui).values }
         assertEquals(
-            listOf("daily-heavy", "gaming-sustained", "gaming-high-fps", "maximum"),
+            listOf("gaming-sustained", "maximum"),
             asks.map { it.id.removePrefix("builtin:exynos2200-") },
         )
         val heavy = asks.first()
@@ -228,8 +230,8 @@ class PerfPresetsTest {
         assertTrue(PerfPresets.matchesState(same, state))
 
         val direct = exynosState(moduleActive = false)
-        val heavy = PerfPresets.builtInPresets(direct).first { it.id == "builtin:exynos2200-daily-heavy" }
-        val rows = PresetDiff.of(heavy, direct)
+        val gaming = PerfPresets.builtInPresets(direct).first { it.id == "builtin:exynos2200-gaming-sustained" }
+        val rows = PresetDiff.of(gaming, direct)
         assertTrue((rows.changes + rows.unchanged).none { it.id.endsWith("Priority") || it.id == "littleHeadroom" })
         assertTrue(rows.changes.none { it.warning })
     }

@@ -71,6 +71,7 @@ import com.mekki.exynos2200.gos.GosAutoTempMode
 import com.mekki.exynos2200.gos.GosFeatureFlag
 import com.mekki.exynos2200.gos.GosGamePolicy
 import com.mekki.exynos2200.gos.GosGlobalState
+import com.mekki.exynos2200.gos.GosSavedPrefs
 import com.mekki.exynos2200.gos.GosSiopMode
 import com.mekki.exynos2200.perf.ExynosPerfUiState
 import com.mekki.exynos2200.perf.ExynosPerfViewModel
@@ -264,8 +265,13 @@ internal fun GosTabContent(
         gos.global?.let { global ->
             GosQuickPresetsCard(
                 busy = anyGosBusy,
+                savedPrefs = gos.savedPrefs,
+                moduleActive = ui.module.active,
                 onApplyMaxPerf = { vm.applyGosPowerPreset(withFrameBooster = false) },
                 onApplyMaxFrameBoost = { vm.applyGosPowerPreset(withFrameBooster = true) },
+                onReapplySaved = vm::reapplySavedGosPrefs,
+                onClearSaved = vm::clearSavedGosPrefs,
+                onToggleApplyOnBoot = vm::setGosApplyOnBoot,
             )
             GosGlobalControlsCard(
                 global = global,
@@ -307,8 +313,13 @@ internal fun GosTabContent(
 @Composable
 private fun GosQuickPresetsCard(
     busy: Boolean,
+    savedPrefs: GosSavedPrefs,
+    moduleActive: Boolean,
     onApplyMaxPerf: () -> Unit,
     onApplyMaxFrameBoost: () -> Unit,
+    onReapplySaved: () -> Unit,
+    onClearSaved: () -> Unit,
+    onToggleApplyOnBoot: (Boolean) -> Unit,
 ) {
     GosSurfaceCard {
         Text(
@@ -338,6 +349,51 @@ private fun GosQuickPresetsCard(
                 modifier = Modifier.testTag("gos-preset-max-frame-boost"),
             ) {
                 Text(stringResource(R.string.gos_preset_max_frame_boost))
+            }
+            if (savedPrefs.hasAny) {
+                FilledTonalButton(
+                    onClick = onReapplySaved,
+                    enabled = !busy,
+                    modifier = Modifier.testTag("gos-reapply-saved"),
+                ) {
+                    Text(stringResource(R.string.gos_saved_reapply, savedPrefs.overrideCount))
+                }
+                TextButton(
+                    onClick = onClearSaved,
+                    enabled = !busy,
+                    modifier = Modifier.testTag("gos-clear-saved"),
+                ) {
+                    Text(stringResource(R.string.gos_saved_clear))
+                }
+            }
+        }
+        if (savedPrefs.hasAny) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.gos_saved_boot_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (moduleActive) R.string.gos_saved_boot_summary else R.string.gos_saved_boot_needs_module,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = savedPrefs.applyOnBoot,
+                    onCheckedChange = onToggleApplyOnBoot,
+                    enabled = !busy && moduleActive,
+                    modifier = Modifier.testTag("gos-boot-replay-switch"),
+                )
             }
         }
     }

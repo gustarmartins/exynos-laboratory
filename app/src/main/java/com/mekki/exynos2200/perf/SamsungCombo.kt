@@ -11,10 +11,10 @@ internal object SamsungCombo {
             !works && level == SamsungProcessingLevel.HIGH -> "High is saved, but this firmware ignores it."
             !works -> "Maximum is saved, but this firmware ignores it."
             level == SamsungProcessingLevel.HIGH && exynosModes ->
-                "High mode is used, except with the camera open or a video playing on screen."
+                "High mode stays active even as the phone warms, pausing only during camera or video playback."
             level == SamsungProcessingLevel.HIGH -> "High changes nothing on this chip. Only Maximum does."
-            exynosModes -> "Performance mode is used, except with the camera open or while Samsung limits boosts for heat."
-            else -> "Maximum boosts the app on screen more, unless Samsung limits boosts for heat."
+            exynosModes -> "Stronger Performance mode while cool, dropping back to Normal once Samsung's skin-heat limit trips (raising Samsung heat limits delays this cutoff)."
+            else -> "Maximum boosts the app on screen more while cool, stepping down once Samsung's skin-heat limit trips (raising Samsung heat limits delays this cutoff)."
         }
         return "$profile $speed"
     }

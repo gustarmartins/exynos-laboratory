@@ -14,7 +14,10 @@ import com.mekki.exynos2200.ThermalWatch
 import com.mekki.exynos2200.gos.GosAutoTempMode
 import com.mekki.exynos2200.gos.GosBridge
 import com.mekki.exynos2200.gos.GosFeatureFlag
+import com.mekki.exynos2200.gos.GosSavedPrefs
+import com.mekki.exynos2200.gos.GosSavedPrefsStore
 import com.mekki.exynos2200.gos.GosSiopMode
+import com.mekki.exynos2200.gos.mergeGosRead
 import com.mekki.exynos2200.root.LibsuRootRunner
 import com.mekki.exynos2200.root.RootCommandRunner
 import com.mekki.exynos2200.root.ShellLane
@@ -200,7 +203,9 @@ class ExynosPerfViewModel(
         capsJob?.cancel()
         backend.clearCapsCache()
         refreshSdhmsQuick()
+        val healGos = _state.value.gos.loadedOnce && _state.value.gos.error != null
         refresh(resetShell = true)
+        if (healGos) refreshGos(force = true)
     }
 
     fun refreshOnResume() {
@@ -353,16 +358,20 @@ class ExynosPerfViewModel(
                             customPresets = PerfPresets.loadCustomPresets(app),
                             lastAppliedPresetId = PerfPresets.loadLastApplied(app),
                             thermalBypass = thermalBypass.loadPreferences(),
+                            gos = _state.value.gos.copy(savedPrefs = GosSavedPrefsStore.load(app)),
                         )
                     }
                     _state.update { it.copy(display = saved.display, topologyHint = saved.topologyHint,
                         customPresets = saved.customPresets, thermalBypass = saved.thermalBypass,
+                        gos = it.gos.copy(savedPrefs = saved.gos.savedPrefs),
                         lastAppliedPresetId = it.lastAppliedPresetId ?: saved.lastAppliedPresetId) }
                 }
                 val startWrite = controllerMutex.withLock {
                     if (resetShell) {
                         powerStream.closeStream()
-                        thermalBypassMutex.withLock { backend.resetShell() }
+                        gosMutex.withLock {
+                            thermalBypassMutex.withLock { backend.resetShell() }
+                        }
                     }
                     lastWriteSeq.get()
                 }
@@ -2349,13 +2358,14 @@ class ExynosPerfViewModel(
         if (!current.isRootReady || !current.samsung.isSamsung) return
         if (!force && (current.gos.loadedOnce || current.gos.loading)) return
         if (gosJob?.isActive == true && !force) return
+        if (current.busyControls.any { it.startsWith("gos") } && !force) return
         gosJob?.cancel()
         gosJob = viewModelScope.launch {
             gosMutex.withLock {
                 _state.update { it.copy(gos = it.gos.copy(loading = true, error = null)) }
                 try {
                     val next = withContext(Dispatchers.IO) { gosBridge.readState() }
-                    _state.update { it.copy(gos = next.copy(loading = false)) }
+                    _state.update { cur -> cur.copy(gos = mergeGosRead(cur.gos, next)) }
                 } finally {
                     _state.update { cur ->
                         if (cur.gos.loading) cur.copy(gos = cur.gos.copy(loading = false)) else cur
@@ -2365,7 +2375,18 @@ class ExynosPerfViewModel(
         }
     }
 
-    private fun runGosMutation(controlKey: String = "gos", block: suspend () -> ActionResult) {
+    private fun updateSavedGosPrefs(transform: (GosSavedPrefs) -> GosSavedPrefs): GosSavedPrefs {
+        val updated = transform(_state.value.gos.savedPrefs)
+        GosSavedPrefsStore.save(getApplication(), updated)
+        _state.update { cur -> cur.copy(gos = cur.gos.copy(savedPrefs = updated)) }
+        return updated
+    }
+
+    private fun runGosMutation(
+        controlKey: String = "gos",
+        onSuccessSave: ((GosSavedPrefs) -> GosSavedPrefs)? = null,
+        block: suspend () -> ActionResult,
+    ) {
         val current = _state.value
         if (!current.isRootReady || !current.samsung.isSamsung) return
         feedbackDismissJobs.remove(controlKey)?.cancel()
@@ -2379,6 +2400,12 @@ class ExynosPerfViewModel(
             try {
                 gosMutex.withLock {
                     val res = withContext(Dispatchers.IO) { block() }
+                    if (res.ok && onSuccessSave != null) {
+                        val updated = updateSavedGosPrefs(onSuccessSave)
+                        if (updated.applyOnBoot) {
+                            withContext(Dispatchers.IO) { gosBridge.syncBootReplayFile(updated) }
+                        }
+                    }
                     val fresh = withContext(Dispatchers.IO) { gosBridge.readState() }
                     val successText = res.message.trim().takeIf { it.isNotEmpty() && !it.startsWith("{") }
                         ?: appString(R.string.gos_updated)
@@ -2389,7 +2416,7 @@ class ExynosPerfViewModel(
                     }
                     _state.update { cur ->
                         cur.copy(
-                            gos = fresh.copy(loading = false),
+                            gos = mergeGosRead(cur.gos, fresh),
                             busyControls = cur.busyControls - controlKey,
                             feedback = cur.feedback + (controlKey to fb),
                             recentLog = (cur.recentLog + "[$controlKey] ${if (res.ok) successText else res.message}").takeLast(12),
@@ -2405,15 +2432,24 @@ class ExynosPerfViewModel(
         }
     }
 
-    fun applyGosGlobalMode(mode: GosSiopMode) = runGosMutation("gos-mode") {
+    fun applyGosGlobalMode(mode: GosSiopMode) = runGosMutation(
+        controlKey = "gos-mode",
+        onSuccessSave = { it.copy(siopMode = mode) },
+    ) {
         gosBridge.setGlobalSiopMode(mode)
     }
 
-    fun applyGosAllowMoreHeat(enabled: Boolean) = runGosMutation("gos-heat") {
+    fun applyGosAllowMoreHeat(enabled: Boolean) = runGosMutation(
+        controlKey = "gos-heat",
+        onSuccessSave = { it.copy(allowMoreHeat = enabled) },
+    ) {
         gosBridge.setAllowMoreHeat(enabled)
     }
 
-    fun applyGosAutoTempControl(mode: GosAutoTempMode) = runGosMutation("gos-autotemp") {
+    fun applyGosAutoTempControl(mode: GosAutoTempMode) = runGosMutation(
+        controlKey = "gos-autotemp",
+        onSuccessSave = { it.copy(autoTempControl = mode) },
+    ) {
         gosBridge.setAutoTempControl(mode)
     }
 
@@ -2433,12 +2469,43 @@ class ExynosPerfViewModel(
         gosBridge.setGameFrameBooster(packageName, enabled)
     }
 
-    fun applyGosPowerPreset(withFrameBooster: Boolean) = runGosMutation("gos-preset") {
+    fun applyGosPowerPreset(withFrameBooster: Boolean) = runGosMutation(
+        controlKey = "gos-preset",
+        onSuccessSave = { it.withPowerPreset(withFrameBooster) },
+    ) {
         gosBridge.applyPowerPreset(withFrameBooster)
     }
 
-    fun toggleGosFeatureFlag(flag: GosFeatureFlag) = runGosMutation("gos-flag:${flag.name}") {
+    fun toggleGosFeatureFlag(flag: GosFeatureFlag) = runGosMutation(
+        controlKey = "gos-flag:${flag.name}",
+        onSuccessSave = { it.withToggledFlag(flag) },
+    ) {
         gosBridge.toggleGlobalFeatureFlag(flag)
+    }
+
+    fun reapplySavedGosPrefs() {
+        val saved = _state.value.gos.savedPrefs
+        if (!saved.hasAny) return
+        runGosMutation("gos-reapply-saved") {
+            gosBridge.applySavedPrefs(saved)
+        }
+    }
+
+    fun setGosApplyOnBoot(enabled: Boolean) {
+        val updated = updateSavedGosPrefs { it.copy(applyOnBoot = enabled) }
+        runGosMutation("gos-boot-replay") {
+            gosBridge.syncBootReplayFile(updated)
+        }
+    }
+
+    fun clearSavedGosPrefs() {
+        GosSavedPrefsStore.clear(getApplication())
+        val cleared = GosSavedPrefs()
+        _state.update { cur -> cur.copy(gos = cur.gos.copy(savedPrefs = cleared)) }
+        runGosMutation("gos-clear-saved") {
+            gosBridge.syncBootReplayFile(cleared)
+            ActionResult.success(appString(R.string.gos_saved_cleared))
+        }
     }
 
     fun unlockAllDownscaledGosGames() = runGosMutation("gos-unlock-all") {

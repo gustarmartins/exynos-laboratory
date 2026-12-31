@@ -149,7 +149,18 @@ data class GosUiState(
     val global: GosGlobalState? = null,
     val games: List<GosGamePolicy> = emptyList(),
     val error: String? = null,
+    val savedPrefs: GosSavedPrefs = GosSavedPrefs(),
 ) {
     val downscaledCount: Int get() = games.count { it.isGosForcedDownscale }
     val fpsCappedCount: Int get() = games.count { it.isFpsCapped }
+}
+
+internal fun mergeGosRead(previous: GosUiState, next: GosUiState): GosUiState {
+    val preservePrior = next.error != null && next.global == null && previous.global != null
+    return next.copy(
+        loading = false,
+        global = if (preservePrior) previous.global else next.global,
+        games = if (preservePrior) previous.games else next.games,
+        savedPrefs = previous.savedPrefs,
+    )
 }

@@ -297,9 +297,18 @@ class GosBridge(
             appendLine("echo '===SGM==='")
             appendLine("dumpsys gamemanager 2>/dev/null | $sgmPackageAwk || true")
         }
-        val res = runner.run(ShellLane.CONTROL, cmd)
-        val out = res.stdout
-        val ipcSection = out.substringAfter("===IPC===", out).substringBefore("===AUTOTEMP===")
+        var res = runner.run(ShellLane.CONTROL, cmd)
+        var out = res.stdout
+        var ipcSection = out.substringAfter("===IPC===", out).substringBefore("===AUTOTEMP===")
+        var payload = GosParser.extractIpcPayload(ipcSection)
+        if (payload.isNullOrBlank()) {
+            // Retry once after a brief pause in case GOS was mid-WAL checkpoint or shell restarted.
+            kotlinx.coroutines.delay(350L)
+            res = runner.run(ShellLane.CONTROL, cmd)
+            out = res.stdout
+            ipcSection = out.substringAfter("===IPC===", out).substringBefore("===AUTOTEMP===")
+            payload = GosParser.extractIpcPayload(ipcSection)
+        }
         val autoTempSection = out.substringAfter("===AUTOTEMP===", "").substringBefore("===MOREHEAT===").trim()
         val moreHeatSection = out.substringAfter("===MOREHEAT===", "").substringBefore("===SGM===").trim()
         val sgmSection = out.substringAfter("===SGM===", "")
@@ -307,7 +316,6 @@ class GosBridge(
         val autoTempRaw = autoTempSection.lineSequence().firstOrNull()?.trim()?.toIntOrNull()
         val secureAllowMoreHeat = moreHeatSection.lineSequence().firstOrNull()?.trim()?.toIntOrNull()
         val liveDss = GosParser.parseGameManagerDss(sgmSection)
-        val payload = GosParser.extractIpcPayload(ipcSection)
         if (payload.isNullOrBlank()) {
             val err = GosParser.extractIpcError(ipcSection, res.stderr)
                 ?: res.stderr.trim().ifEmpty { "GOS IPC returned no data." }
@@ -564,5 +572,62 @@ class GosBridge(
             reloadForegroundGame = true,
             successMessage = "${flag.name} → ${if (nextEnabled) "ON" else "OFF"}",
         )
+    }
+
+    suspend fun applySavedPrefs(prefs: GosSavedPrefs): ActionResult {
+        if (!prefs.hasAny) {
+            return ActionResult.error("No saved GOS preferences to reapply.")
+        }
+        val payload = prefs.toSetGlobalPayload()
+        val preSyncLines = buildList {
+            prefs.allowMoreHeat?.let { on ->
+                add("settings put secure allow_more_heat_value ${if (on) 30 else 0} 2>/dev/null || true")
+            }
+            prefs.autoTempControl?.let { mode ->
+                add("settings put secure game_auto_temperature_control ${mode.wireValue} 2>/dev/null || true")
+            }
+        }
+        if (payload.length() == 0) {
+            val mode = prefs.autoTempControl ?: return ActionResult.error("No saved GOS preferences to reapply.")
+            return setAutoTempControl(mode)
+        }
+        return callGos(
+            command = "set_global_data",
+            payload = payload,
+            preSyncCmd = preSyncLines.joinToString("\n").ifBlank { null },
+            reloadForegroundGame = true,
+            successMessage = "Reapplied ${prefs.overrideCount} saved GOS preference(s).",
+        )
+    }
+
+    suspend fun syncBootReplayFile(prefs: GosSavedPrefs): ActionResult {
+        val replayPath = "/data/adb/exynos2200_perf/gos-boot-replay.conf"
+        if (!prefs.applyOnBoot || !prefs.hasAny) {
+            val res = runner.run(ShellLane.CONTROL, "rm -f $replayPath")
+            return if (res.isSuccess) ActionResult.success("GOS boot replay disabled.")
+            else ActionResult.error(res.stderr.trim().ifEmpty { "Failed to clear GOS boot replay." })
+        }
+        val payload = prefs.toSetGlobalPayload()
+        val b64 = if (payload.length() > 0) {
+            Base64.encodeToString(payload.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        } else ""
+        val apkPath = context.applicationInfo.sourceDir
+        val allowMoreHeat = prefs.allowMoreHeat?.let { if (it) "30" else "0" }.orEmpty()
+        val autoTemp = prefs.autoTempControl?.wireValue?.toString().orEmpty()
+        val cmd = """
+            DIR=/data/adb/exynos2200_perf
+            mkdir -p "${'$'}DIR" && chmod 700 "${'$'}DIR"
+            TMP="${'$'}DIR/.gos-boot-replay.tmp.${'$'}${'$'}"
+            {
+                printf 'ENABLED=1\n'
+                printf 'APK_PATH=%s\n' ${shellQuote(apkPath)}
+                printf 'PAYLOAD_B64=%s\n' ${shellQuote(b64)}
+                printf 'ALLOW_MORE_HEAT=%s\n' ${shellQuote(allowMoreHeat)}
+                printf 'AUTO_TEMP=%s\n' ${shellQuote(autoTemp)}
+            } > "${'$'}TMP" && chmod 600 "${'$'}TMP" && mv -f "${'$'}TMP" $replayPath
+        """.trimIndent()
+        val res = runner.run(ShellLane.CONTROL, cmd)
+        return if (res.isSuccess) ActionResult.success("Saved GOS preferences will reapply on boot.")
+        else ActionResult.error(res.stderr.trim().ifEmpty { "Failed to save GOS boot replay." })
     }
 }

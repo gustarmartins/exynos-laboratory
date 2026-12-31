@@ -65,6 +65,7 @@
     <string name="energy_table_title">Per-clock breakdown</string>
     <string name="energy_table_subtitle">Tap a cluster to inspect every OPP step, its all-core ceiling, and where efficiency drops off.</string>
     <string name="energy_table_dsu_tab">DSU</string>
+    <string name="energy_table_dsu_explainer">DSU (DynamIQ Shared Unit): shared L3 cache &amp; CPU fabric linking LITTLE, MID and BIG cores. Scaled automatically by the kernel.</string>
     <string name="energy_table_meta_multi">%1$d cores · shared rail · active max %2$s</string>
     <string name="energy_table_meta_single">1 core · dedicated rail · active max %1$s</string>
     <string name="energy_table_col_clock">Clock</string>

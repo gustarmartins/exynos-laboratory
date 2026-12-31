@@ -273,4 +273,91 @@ class GosBridgeTest {
         assertTrue(fb.ok)
         assertTrue(payloads.last().contains("\"mode\\\":\\\"retime\\\"") || payloads.last().contains("\"mode\":\"retime\""))
     }
+
+    @Test
+    fun mergeGosReadPreservesExistingStateOnTransientError() {
+        val priorGlobal = GosGlobalState(siopMode = GosSiopMode.PERFORMANCE, allowMoreHeatValue = 30)
+        val priorGames = listOf(GosGamePolicy(packageName = "com.supercell.brawlstars", appLabel = "Brawl Stars"))
+        val saved = GosSavedPrefs(siopMode = GosSiopMode.PERFORMANCE, allowMoreHeat = true, applyOnBoot = true)
+        val previous = GosUiState(
+            supported = true,
+            installed = true,
+            enabled = true,
+            versionName = "4.3.00.38",
+            loadedOnce = true,
+            global = priorGlobal,
+            games = priorGames,
+            savedPrefs = saved,
+        )
+        val transientFailure = GosUiState(
+            supported = true,
+            installed = true,
+            enabled = true,
+            versionName = "4.3.00.38",
+            loadedOnce = true,
+            global = null,
+            games = emptyList(),
+            error = "GOS IPC returned no data.",
+        )
+
+        val merged = mergeGosRead(previous, transientFailure)
+        assertEquals(priorGlobal, merged.global)
+        assertEquals(priorGames, merged.games)
+        assertEquals("GOS IPC returned no data.", merged.error)
+        assertEquals(saved, merged.savedPrefs)
+        assertFalse(merged.loading)
+    }
+
+    @Test
+    fun savedPrefsRoundTripAndBatchReapplyAndSyncBootReplay() = runBlocking {
+        val saved = GosSavedPrefs()
+            .withPowerPreset(withFrameBooster = false)
+            .withToggledFlag(
+                GosFeatureFlag(
+                    name = "gfi",
+                    available = true,
+                    inherited = false,
+                    forced = false,
+                    enabledByServer = false,
+                    enabledByUser = false,
+                ),
+            )
+            .copy(applyOnBoot = true)
+
+        val decoded = GosSavedPrefs.fromJson(saved.toJson())
+        assertEquals(saved, decoded)
+        assertEquals(GosSiopMode.PERFORMANCE, decoded.siopMode)
+        assertEquals(true, decoded.allowMoreHeat)
+        assertEquals(GosAutoTempMode.OFF, decoded.autoTempControl)
+        assertEquals(true, decoded.featureFlags["gfi"]?.enabledByUser)
+        assertTrue(decoded.applyOnBoot)
+        assertTrue(decoded.overrideCount >= 20)
+
+        val commands = mutableListOf<String>()
+        val okReply = Base64.encodeToString("""{"successful":true}""".toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        val fakeRunner = object : RootCommandRunner {
+            override suspend fun hasRoot() = true
+            override suspend fun run(command: String): CommandResult {
+                commands += command
+                return CommandResult(0, "GOS_OK:$okReply\n", "")
+            }
+            override suspend fun run(lane: ShellLane, command: String): CommandResult = run(command)
+        }
+        val bridge = GosBridge(RuntimeEnvironment.getApplication(), fakeRunner)
+
+        val reapplied = bridge.applySavedPrefs(decoded)
+        assertTrue(reapplied.ok)
+        assertTrue(commands.last().contains("set_global_data"))
+        assertTrue(commands.last().contains("settings put secure allow_more_heat_value 30"))
+        assertTrue(commands.last().contains("settings put secure game_auto_temperature_control 0"))
+
+        val bootOn = bridge.syncBootReplayFile(decoded)
+        assertTrue(bootOn.ok)
+        assertTrue(commands.last().contains("/data/adb/exynos2200_perf/gos-boot-replay.conf"))
+        assertTrue(commands.last().contains("ENABLED=1"))
+
+        val bootOff = bridge.syncBootReplayFile(decoded.copy(applyOnBoot = false))
+        assertTrue(bootOff.ok)
+        assertTrue(commands.last().contains("rm -f /data/adb/exynos2200_perf/gos-boot-replay.conf"))
+    }
 }

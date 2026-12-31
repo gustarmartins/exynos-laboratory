@@ -80,6 +80,7 @@ import com.mekki.exynos2200.overlay.LiveChipSize
 import com.mekki.exynos2200.overlay.OverlayConfig
 import com.mekki.exynos2200.overlay.OverlayDiagSnapshot
 import com.mekki.exynos2200.overlay.OverlayDiagnostics
+import com.mekki.exynos2200.overlay.OverlayHorizontalAlignment
 import com.mekki.exynos2200.overlay.OverlayLayoutStyle
 import com.mekki.exynos2200.overlay.OverlayMetric
 import com.mekki.exynos2200.overlay.OverlayMetricsFormatter
@@ -87,6 +88,7 @@ import com.mekki.exynos2200.overlay.OverlayNotificationStyle
 import com.mekki.exynos2200.overlay.OverlayPreferences
 import com.mekki.exynos2200.overlay.OverlaySurfaceTheme
 import com.mekki.exynos2200.overlay.OverlayTextColorMode
+import com.mekki.exynos2200.overlay.OverlayVerticalAnchor
 import com.mekki.exynos2200.overlay.TelemetryOverlayController
 import com.mekki.exynos2200.perf.BatteryPowerTone
 import com.mekki.exynos2200.perf.PowerProbeSection
@@ -615,17 +617,17 @@ internal fun OverlaySettingsContent(
                         )
                     }
                     Slider(
-                        value = draftTextScale.coerceIn(0.75f, 1.5f),
+                        value = draftTextScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE),
                         onValueChange = { value ->
                             draggingTextScale = true
-                            draftTextScale = value.coerceIn(0.75f, 1.5f)
+                            draftTextScale = value.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)
                         },
                         onValueChangeFinished = {
                             draggingTextScale = false
-                            val committed = draftTextScale.coerceIn(0.75f, 1.5f)
+                            val committed = draftTextScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)
                             onUpdateConfig { it.copy(textScale = committed) }
                         },
-                        valueRange = 0.75f..1.5f,
+                        valueRange = OverlayConfig.MIN_TEXT_SCALE..OverlayConfig.MAX_TEXT_SCALE,
                     )
                 }
 
@@ -705,17 +707,68 @@ internal fun OverlaySettingsContent(
 
                 HorizontalDivider()
                 Text(
+                    stringResource(R.string.overlay_align_horizontal_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OverlayHorizontalAlignment.entries.forEach { align ->
+                        FilterChip(
+                            selected = config.horizontalAlignment == align,
+                            onClick = { onUpdateConfig { it.copy(horizontalAlignment = align) } },
+                            label = { Text(stringResource(horizontalAlignmentLabelRes(align))) },
+                            modifier = Modifier.testTag("overlay-align-h-${align.name.lowercase()}"),
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.overlay_align_vertical_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OverlayVerticalAnchor.entries.forEach { anchor ->
+                        FilterChip(
+                            selected = config.verticalAnchor == anchor,
+                            onClick = { onUpdateConfig { it.copy(verticalAnchor = anchor) } },
+                            label = { Text(stringResource(verticalAnchorLabelRes(anchor))) },
+                            modifier = Modifier.testTag("overlay-anchor-v-${anchor.name.lowercase()}"),
+                        )
+                    }
+                }
+                val xManual = config.horizontalAlignment == OverlayHorizontalAlignment.MANUAL
+                val yManual = config.verticalAnchor == OverlayVerticalAnchor.MANUAL
+                if (!xManual || !yManual) {
+                    Text(
+                        stringResource(R.string.overlay_align_locked_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                HorizontalDivider()
+                Text(
                     stringResource(R.string.overlay_nudge_label),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val xLabelP = if (xManual) config.portraitX.toString() else stringResource(horizontalAlignmentLabelRes(config.horizontalAlignment))
+                val yLabelP = if (yManual) config.portraitY.toString() else stringResource(verticalAnchorLabelRes(config.verticalAnchor))
+                val xLabelL = if (xManual) config.landscapeX.toString() else stringResource(horizontalAlignmentLabelRes(config.horizontalAlignment))
+                val yLabelL = if (yManual) config.landscapeY.toString() else stringResource(verticalAnchorLabelRes(config.verticalAnchor))
                 Text(
                     stringResource(
                         R.string.overlay_nudge_coords,
-                        config.portraitX,
-                        config.portraitY,
-                        config.landscapeX,
-                        config.landscapeY,
+                        xLabelP,
+                        yLabelP,
+                        xLabelL,
+                        yLabelL,
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -740,6 +793,7 @@ internal fun OverlaySettingsContent(
                 ) {
                     FilledTonalIconButton(
                         onClick = { onNudgePosition(0, -nudgeStepPx) },
+                        enabled = yManual,
                         modifier = Modifier.testTag("overlay-nudge-up"),
                     ) {
                         Icon(
@@ -753,6 +807,7 @@ internal fun OverlaySettingsContent(
                     ) {
                         FilledTonalIconButton(
                             onClick = { onNudgePosition(-nudgeStepPx, 0) },
+                            enabled = xManual,
                             modifier = Modifier.testTag("overlay-nudge-left"),
                         ) {
                             Icon(
@@ -768,6 +823,7 @@ internal fun OverlaySettingsContent(
                         )
                         FilledTonalIconButton(
                             onClick = { onNudgePosition(nudgeStepPx, 0) },
+                            enabled = xManual,
                             modifier = Modifier.testTag("overlay-nudge-right"),
                         ) {
                             Icon(
@@ -778,6 +834,7 @@ internal fun OverlaySettingsContent(
                     }
                     FilledTonalIconButton(
                         onClick = { onNudgePosition(0, nudgeStepPx) },
+                        enabled = yManual,
                         modifier = Modifier.testTag("overlay-nudge-down"),
                     ) {
                         Icon(
@@ -1020,7 +1077,7 @@ private fun PreviewBackdropStrip(
     }
     val surfaceIsDark = effectiveBackground.red * 0.299f + effectiveBackground.green * 0.587f + effectiveBackground.blue * 0.114f < 0.5f
     val palette = if (surfaceIsDark) ExynosColorsDark else ExynosColorsLight
-    val baseFontSize = (12f * config.textScale.coerceIn(0.75f, 1.5f)).sp
+    val baseFontSize = (12f * config.textScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)).sp
     val shadow = if (config.textShadow) {
         Shadow(
             color = if (surfaceIsDark) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.7f),
@@ -1095,7 +1152,7 @@ private fun PreviewBackdropStrip(
                 } else {
                     val baseTextStyle = MaterialTheme.typography.labelMedium.copy(
                         fontSize = baseFontSize,
-                        lineHeight = (15f * config.textScale.coerceIn(0.75f, 1.5f)).sp,
+                        lineHeight = (15f * config.textScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)).sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                         shadow = shadow,
@@ -1562,4 +1619,18 @@ private fun SwitchSettingRow(
             modifier = if (switchTag != null) Modifier.testTag(switchTag) else Modifier,
         )
     }
+}
+
+private fun horizontalAlignmentLabelRes(alignment: OverlayHorizontalAlignment): Int = when (alignment) {
+    OverlayHorizontalAlignment.MANUAL -> R.string.overlay_align_manual
+    OverlayHorizontalAlignment.START -> R.string.overlay_align_start
+    OverlayHorizontalAlignment.CENTER -> R.string.overlay_align_center
+    OverlayHorizontalAlignment.END -> R.string.overlay_align_end
+}
+
+private fun verticalAnchorLabelRes(anchor: OverlayVerticalAnchor): Int = when (anchor) {
+    OverlayVerticalAnchor.MANUAL -> R.string.overlay_anchor_manual
+    OverlayVerticalAnchor.TOP_EDGE -> R.string.overlay_anchor_top_edge
+    OverlayVerticalAnchor.IN_STATUS_BAR -> R.string.overlay_anchor_in_bar
+    OverlayVerticalAnchor.BELOW_STATUS_BAR -> R.string.overlay_anchor_below_bar
 }

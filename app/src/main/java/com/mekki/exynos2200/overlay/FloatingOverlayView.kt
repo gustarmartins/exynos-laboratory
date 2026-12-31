@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.hardware.input.InputManager
 import android.os.Build
+import android.text.Layout
+import android.text.TextPaint
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -54,8 +56,28 @@ internal class FloatingOverlayView(
         val textScaleBucket: Int,
         val textShadow: Boolean,
         val enableBlur: Boolean,
+        val verticalAnchor: OverlayVerticalAnchor,
         val isNightMode: Boolean,
         val metrics: List<OverlayMetric>,
+    )
+
+    private data class SizeKey(
+        val layoutStyle: OverlayLayoutStyle,
+        val textScaleBucket: Int,
+        val surfaceTheme: OverlaySurfaceTheme,
+        val verticalAnchor: OverlayVerticalAnchor,
+        val metrics: List<OverlayMetric>,
+    )
+
+    private enum class HorizontalFitMode { NORMAL, COMPACT }
+
+    private data class HorizontalFit(
+        val mode: HorizontalFitMode,
+        val scaleFactor: Float,
+        val padHPx: Int,
+        val gapPx: Int,
+        val labelGapPx: Int,
+        val estimatedWidthPx: Int,
     )
 
     private class ChipSlot(
@@ -68,10 +90,23 @@ internal class FloatingOverlayView(
     )
 
     private val slots = ArrayList<ChipSlot>()
+    private val dividerViews = ArrayList<View>()
+    private val spacerViews = ArrayList<View>()
     private var currentKey: StructuralKey? = null
+    private var currentSizeKey: SizeKey? = null
     private var currentConfig: OverlayConfig = OverlayConfig()
     private var baseBackground: GradientDrawable? = null
     private var blurApplied = false
+    private var highWaterWidthPx = 0
+    private var lastReportedWindowWidth = WindowManager.LayoutParams.WRAP_CONTENT
+    private var appliedFitMode = HorizontalFitMode.NORMAL
+    private var appliedFitScale = 1f
+    private var basePadHPx = 0
+    private var baseGapPx = 0
+    private var baseLabelGapPx = 0
+    private var baseDividerWidthPx = 1
+    private var labelBaseSp = 9.5f
+    private var valueBaseSp = 11.5f
 
     // Drag tracking state (only active when config.touchInteractive == true)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -85,16 +120,20 @@ internal class FloatingOverlayView(
     private var currentWindowXProvider: () -> Int = { 0 }
     private var currentWindowYProvider: () -> Int = { 0 }
     private var maxBoundsProvider: () -> Pair<Int, Int> = { 0 to 0 }
+    private var maxWidthProvider: () -> Int = { resources.displayMetrics.widthPixels.coerceAtLeast(1) }
+    private var onPreferredWidthChanged: (widthPx: Int) -> Unit = {}
 
     // Instrumentation counters for zero-alloc / dirty-check unit tests
     internal var rebuildCount: Int = 0
         private set
     internal var textMutationCount: Int = 0
         private set
+    internal val preferredWindowWidth: Int
+        get() = lastReportedWindowWidth
 
     init {
         orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.CENTER
         clipToPadding = false
         clipChildren = false
         setLayerType(LAYER_TYPE_SOFTWARE, null)
@@ -109,10 +148,186 @@ internal class FloatingOverlayView(
         windowX: () -> Int,
         windowY: () -> Int,
         maxBounds: () -> Pair<Int, Int>,
+        maxWidth: () -> Int = { resources.displayMetrics.widthPixels.coerceAtLeast(1) },
+        onPreferredWidthChanged: (widthPx: Int) -> Unit = {},
     ) {
         currentWindowXProvider = windowX
         currentWindowYProvider = windowY
         maxBoundsProvider = maxBounds
+        maxWidthProvider = maxWidth
+        this.onPreferredWidthChanged = onPreferredWidthChanged
+    }
+
+    fun resetWidthHighWater() {
+        highWaterWidthPx = 0
+        lastReportedWindowWidth = Int.MIN_VALUE
+        appliedFitMode = HorizontalFitMode.NORMAL
+        appliedFitScale = 1f
+    }
+
+    private fun isHorizontalLayout(style: OverlayLayoutStyle = currentConfig.layoutStyle): Boolean =
+        style == OverlayLayoutStyle.COMPACT_PILL || style == OverlayLayoutStyle.SINGLE_LINE_BAR
+
+    /**
+     * Cryo-inspired non-mutating adaptive fit for single-line horizontal bars/pills:
+     * tries NORMAL -> COMPACT -> binary-search text scale down to 0.72x using TextPaint
+     * copies so attached views are never mutated mid-probe (zero extra layout passes).
+     */
+    private fun selectAndApplyHorizontalFit(maxW: Int) {
+        if (!isHorizontalLayout() || slots.isEmpty() || maxW == Int.MAX_VALUE) return
+        val divider = currentConfig.layoutStyle == OverlayLayoutStyle.SINGLE_LINE_BAR
+        val density = resources.displayMetrics.density
+        val scaledDensity = resources.displayMetrics.scaledDensity
+        val configScale = currentConfig.textScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)
+
+        fun probe(mode: HorizontalFitMode, factor: Float): HorizontalFit {
+            val compact = mode == HorizontalFitMode.COMPACT
+            val padH = if (compact) minOf(basePadHPx, (5f * density).roundToInt()) else basePadHPx
+            val gap = if (compact) minOf(baseGapPx, (3f * density).roundToInt()) else baseGapPx
+            val labelGap = if (compact) minOf(baseLabelGapPx, (2f * density).roundToInt()) else baseLabelGapPx
+            val effectiveTextScale = configScale * factor
+            val labelPaint = TextPaint(slots[0].labelView.paint).apply {
+                textSize = labelBaseSp * effectiveTextScale * scaledDensity
+            }
+            val valuePaint = TextPaint(slots[0].valueView.paint).apply {
+                textSize = valueBaseSp * effectiveTextScale * scaledDensity
+            }
+            var contentW = padH * 2
+            for (i in slots.indices) {
+                if (i > 0) {
+                    contentW += if (divider) baseDividerWidthPx + gap * 2 else gap
+                }
+                val s = slots[i]
+                contentW += kotlin.math.ceil(Layout.getDesiredWidth(s.labelView.text ?: "", labelPaint).toDouble()).toInt()
+                contentW += labelGap
+                contentW += kotlin.math.ceil(Layout.getDesiredWidth(s.valueView.text ?: "", valuePaint).toDouble()).toInt()
+            }
+            return HorizontalFit(mode, factor, padH, gap, labelGap, contentW)
+        }
+
+        // Keep fit monotonic per SizeKey so font size never pulses back and forth on idle ticks.
+        val currentFactor = appliedFitScale.coerceIn(MIN_AUTO_FIT_SCALE, 1f)
+        var fit = if (appliedFitMode == HorizontalFitMode.NORMAL && currentFactor >= 0.999f) {
+            probe(HorizontalFitMode.NORMAL, 1f)
+        } else {
+            probe(HorizontalFitMode.COMPACT, currentFactor)
+        }
+        if (fit.estimatedWidthPx > maxW && fit.mode == HorizontalFitMode.NORMAL) {
+            fit = probe(HorizontalFitMode.COMPACT, 1f)
+        }
+        if (fit.estimatedWidthPx > maxW) {
+            val minFit = probe(HorizontalFitMode.COMPACT, MIN_AUTO_FIT_SCALE)
+            if (minFit.estimatedWidthPx >= maxW) {
+                fit = minFit
+            } else {
+                var lo = MIN_AUTO_FIT_SCALE
+                var hi = currentFactor
+                fit = minFit
+                repeat(8) {
+                    val mid = (lo + hi) * 0.5f
+                    val candidate = probe(HorizontalFitMode.COMPACT, mid)
+                    if (candidate.estimatedWidthPx <= maxW) {
+                        fit = candidate
+                        lo = mid
+                    } else {
+                        hi = mid
+                    }
+                }
+            }
+        }
+        applyHorizontalFit(fit, configScale)
+    }
+
+    private fun applyHorizontalFit(fit: HorizontalFit, configScale: Float) {
+        appliedFitMode = fit.mode
+        appliedFitScale = fit.scaleFactor
+        if (paddingLeft != fit.padHPx || paddingRight != fit.padHPx) {
+            setPadding(fit.padHPx, paddingTop, fit.padHPx, paddingBottom)
+        }
+        dividerViews.forEach { line ->
+            val lp = line.layoutParams as? LayoutParams ?: return@forEach
+            if (lp.marginStart != fit.gapPx || lp.marginEnd != fit.gapPx) {
+                lp.marginStart = fit.gapPx
+                lp.marginEnd = fit.gapPx
+                line.layoutParams = lp
+            }
+        }
+        spacerViews.forEach { sp ->
+            val lp = sp.layoutParams ?: return@forEach
+            if (lp.width != fit.gapPx) {
+                lp.width = fit.gapPx
+                sp.layoutParams = lp
+            }
+        }
+        val effectiveScale = configScale * fit.scaleFactor
+        val targetLabelSp = labelBaseSp * effectiveScale
+        val targetValueSp = valueBaseSp * effectiveScale
+        val targetLabelPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, targetLabelSp, resources.displayMetrics)
+        val targetValuePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, targetValueSp, resources.displayMetrics)
+        slots.forEach { slot ->
+            val labelLp = slot.labelView.layoutParams as? LayoutParams
+            if (labelLp != null && labelLp.marginEnd != fit.labelGapPx) {
+                labelLp.marginEnd = fit.labelGapPx
+                slot.labelView.layoutParams = labelLp
+            }
+            if (kotlin.math.abs(slot.labelView.textSize - targetLabelPx) > 0.25f) {
+                slot.labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetLabelSp)
+            }
+            if (kotlin.math.abs(slot.valueView.textSize - targetValuePx) > 0.25f) {
+                slot.valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetValueSp)
+            }
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (!isHorizontalLayout()) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val maxW = maxWidthProvider().takeIf { it > 0 } ?: Int.MAX_VALUE
+        selectAndApplyHorizontalFit(maxW)
+        // Always measure single-line horizontal HUD content unconstrained first so a stale
+        // shrunk WindowManager frame cannot clamp LinearLayout and clip the trailing chip (e.g. LOAD).
+        val unspecifiedWidth = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        super.onMeasure(unspecifiedWidth, heightMeasureSpec)
+        val naturalWidth = measuredWidth
+        if (naturalWidth > maxW) {
+            highWaterWidthPx = maxW
+            super.onMeasure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY), heightMeasureSpec)
+            return
+        }
+        if (naturalWidth > highWaterWidthPx) {
+            highWaterWidthPx = naturalWidth
+        }
+        val targetWidth = highWaterWidthPx.coerceAtMost(maxW)
+        if (targetWidth != naturalWidth) {
+            super.onMeasure(MeasureSpec.makeMeasureSpec(targetWidth, MeasureSpec.EXACTLY), heightMeasureSpec)
+        }
+    }
+
+    private fun syncPreferredWindowWidth(forceNotify: Boolean) {
+        if (!isHorizontalLayout()) {
+            if (forceNotify || lastReportedWindowWidth != WindowManager.LayoutParams.WRAP_CONTENT) {
+                lastReportedWindowWidth = WindowManager.LayoutParams.WRAP_CONTENT
+                onPreferredWidthChanged(WindowManager.LayoutParams.WRAP_CONTENT)
+            }
+            return
+        }
+        val maxW = maxWidthProvider().takeIf { it > 0 } ?: Int.MAX_VALUE
+        selectAndApplyHorizontalFit(maxW)
+        val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        super.onMeasure(unspecified, unspecified)
+        val naturalWidth = measuredWidth
+        val clampedNatural = naturalWidth.coerceAtMost(maxW)
+        if (clampedNatural > highWaterWidthPx) {
+            highWaterWidthPx = clampedNatural
+        }
+        val targetWidth = highWaterWidthPx.coerceAtMost(maxW).coerceAtLeast(1)
+        if (forceNotify || targetWidth != lastReportedWindowWidth) {
+            lastReportedWindowWidth = targetWidth
+            onPreferredWidthChanged(targetWidth)
+            requestLayout()
+        }
     }
 
     fun render(chips: List<OverlayMetricsFormatter.MetricChip>, config: OverlayConfig) {
@@ -128,25 +343,45 @@ internal class FloatingOverlayView(
             )
         }
         val nightMode = isSystemNightMode(context)
+        val metricOrder = displayChips.map { it.metric }
+        val textScaleBucket = (config.textScale * 100f).roundToInt()
         val nextKey = StructuralKey(
             layoutStyle = config.layoutStyle,
             surfaceTheme = config.surfaceTheme,
             textColorMode = config.textColorMode,
             backgroundAlphaBucket = (config.backgroundAlpha * 100f).roundToInt(),
-            textScaleBucket = (config.textScale * 100f).roundToInt(),
+            textScaleBucket = textScaleBucket,
             textShadow = config.textShadow,
             enableBlur = config.enableBlur,
+            verticalAnchor = config.verticalAnchor,
             isNightMode = nightMode,
-            metrics = displayChips.map { it.metric },
+            metrics = metricOrder,
         )
+        val nextSizeKey = SizeKey(
+            layoutStyle = config.layoutStyle,
+            textScaleBucket = textScaleBucket,
+            surfaceTheme = config.surfaceTheme,
+            verticalAnchor = config.verticalAnchor,
+            metrics = metricOrder,
+        )
+        val sizeKeyChanged = nextSizeKey != currentSizeKey
+        if (sizeKeyChanged) {
+            currentSizeKey = nextSizeKey
+            highWaterWidthPx = 0
+            lastReportedWindowWidth = Int.MIN_VALUE
+            appliedFitMode = HorizontalFitMode.NORMAL
+            appliedFitScale = 1f
+        }
 
-        if (nextKey != currentKey) {
+        val rebuilt = nextKey != currentKey
+        if (rebuilt) {
             rebuildHierarchy(displayChips, config, nightMode)
             currentKey = nextKey
         }
 
         val palette = resolvePalette(config, nightMode)
         val count = minOf(slots.size, displayChips.size)
+        var textChanged = false
         for (i in 0 until count) {
             val slot = slots[i]
             val chip = displayChips[i]
@@ -154,11 +389,13 @@ internal class FloatingOverlayView(
                 slot.labelView.text = chip.label
                 slot.lastLabel = chip.label
                 textMutationCount++
+                textChanged = true
             }
             if (slot.lastValue != chip.value) {
                 slot.valueView.text = chip.value
                 slot.lastValue = chip.value
                 textMutationCount++
+                textChanged = true
             }
             val valueColor = palette.colorForTone(chip.tone)
             if (slot.lastValueColor != valueColor) {
@@ -166,6 +403,9 @@ internal class FloatingOverlayView(
                 slot.lastValueColor = valueColor
                 textMutationCount++
             }
+        }
+        if (sizeKeyChanged || rebuilt || textChanged) {
+            syncPreferredWindowWidth(forceNotify = sizeKeyChanged)
         }
     }
 
@@ -221,6 +461,10 @@ internal class FloatingOverlayView(
         blurApplied = false
         removeAllViews()
         slots.clear()
+        dividerViews.clear()
+        spacerViews.clear()
+        appliedFitMode = HorizontalFitMode.NORMAL
+        appliedFitScale = 1f
 
         if (!config.enableBlur && layerType != LAYER_TYPE_SOFTWARE) {
             setLayerType(LAYER_TYPE_SOFTWARE, null)
@@ -232,23 +476,29 @@ internal class FloatingOverlayView(
         background = baseDrawable
 
         val scale = config.textScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)
+        val isTopEdgeHorizontal = config.verticalAnchor == OverlayVerticalAnchor.TOP_EDGE &&
+            isHorizontalLayout(config.layoutStyle)
+        val isTransparentSurface = config.surfaceTheme == OverlaySurfaceTheme.TRANSPARENT
         val padH = dpToPx(
-            when (config.layoutStyle) {
-                OverlayLayoutStyle.COMPACT_PILL -> 10f
-                OverlayLayoutStyle.SINGLE_LINE_BAR -> 10f
-                OverlayLayoutStyle.MULTI_ROW_HUD -> 10f
-                OverlayLayoutStyle.METRIC_GRID -> 10f
-            } * scale,
+            when {
+                isTopEdgeHorizontal && isTransparentSurface -> 4f * scale
+                isTopEdgeHorizontal -> 6f * scale
+                isTransparentSurface && isHorizontalLayout(config.layoutStyle) -> 5f * scale
+                else -> 10f * scale
+            },
         ).roundToInt()
         val padV = dpToPx(
-            when (config.layoutStyle) {
-                OverlayLayoutStyle.COMPACT_PILL -> 5f
-                OverlayLayoutStyle.SINGLE_LINE_BAR -> 6f
-                OverlayLayoutStyle.MULTI_ROW_HUD -> 7f
-                OverlayLayoutStyle.METRIC_GRID -> 7f
-            } * scale,
+            when {
+                isTopEdgeHorizontal && isTransparentSurface -> 0f
+                isTopEdgeHorizontal -> 1.5f
+                isTransparentSurface && isHorizontalLayout(config.layoutStyle) -> 1.5f * scale
+                config.layoutStyle == OverlayLayoutStyle.COMPACT_PILL -> 5f * scale
+                config.layoutStyle == OverlayLayoutStyle.SINGLE_LINE_BAR -> 6f * scale
+                else -> 7f * scale
+            },
         ).roundToInt()
         setPadding(padH, padV, padH, padV)
+        basePadHPx = padH
 
         when (config.layoutStyle) {
             OverlayLayoutStyle.COMPACT_PILL -> buildHorizontalChips(chips, config, palette, divider = false)
@@ -265,9 +515,15 @@ internal class FloatingOverlayView(
         divider: Boolean,
     ) {
         orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.CENTER
         val gapPx = dpToPx(if (divider) 7f else 8f).roundToInt()
         val labelGapPx = dpToPx(3f).roundToInt()
+        val dividerWPx = dpToPx(1f).roundToInt().coerceAtLeast(1)
+        baseGapPx = gapPx
+        baseLabelGapPx = labelGapPx
+        baseDividerWidthPx = dividerWPx
+        labelBaseSp = 9.5f
+        valueBaseSp = 11.5f
 
         chips.forEachIndexed { index, chip ->
             if (index > 0) {
@@ -275,15 +531,19 @@ internal class FloatingOverlayView(
                     val line = View(context).apply {
                         setBackgroundColor(palette.dividerColor)
                     }
+                    dividerViews.add(line)
+                    val dividerScale = config.textScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)
                     addView(
                         line,
-                        LayoutParams(dpToPx(1f).roundToInt().coerceAtLeast(1), dpToPx(12f).roundToInt()).apply {
+                        LayoutParams(dividerWPx, dpToPx((12f * dividerScale).coerceAtLeast(6f)).roundToInt()).apply {
                             marginStart = gapPx
                             marginEnd = gapPx
                         },
                     )
                 } else {
-                    addView(View(context), LayoutParams(gapPx, 1))
+                    val spacer = View(context)
+                    spacerViews.add(spacer)
+                    addView(spacer, LayoutParams(gapPx, 1))
                 }
             }
 
@@ -529,6 +789,7 @@ internal class FloatingOverlayView(
     companion object {
         private const val TAG = "FloatingOverlayView"
         private const val BLUR_RADIUS_DP = 14f
+        internal const val MIN_AUTO_FIT_SCALE = 0.72f
         private const val DEFAULT_SAFE_PASS_THROUGH_ALPHA = 0.8f
         internal const val WCAG_MIN_CONTRAST = 4.5f
 

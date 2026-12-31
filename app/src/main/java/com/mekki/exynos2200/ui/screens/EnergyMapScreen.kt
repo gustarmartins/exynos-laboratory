@@ -1481,6 +1481,12 @@ private fun ClusterOppTable(cluster: ClusterEnergyCurve) {
 private fun DsuOppTable(dsu: DsuEnergySummary) {
     val maxMw = dsu.maxMw.coerceAtLeast(1)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(
+            stringResource(R.string.energy_table_dsu_explainer),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
         dsu.points.forEach { (freqKhz, mw) ->
             val frac = (mw.toFloat() / maxMw).coerceIn(0.06f, 1f)
             Row(

@@ -33,6 +33,8 @@ object OverlayPreferences {
     private const val KEY_PORTRAIT_Y = "portrait_y"
     private const val KEY_LANDSCAPE_X = "landscape_x"
     private const val KEY_LANDSCAPE_Y = "landscape_y"
+    private const val KEY_HORIZONTAL_ALIGNMENT = "horizontal_alignment"
+    private const val KEY_VERTICAL_ANCHOR = "vertical_anchor"
 
     private val lock = Any()
     private var stateFlow: MutableStateFlow<OverlayConfig>? = null
@@ -64,6 +66,8 @@ object OverlayPreferences {
                 portraitY = defaults.portraitY,
                 landscapeX = defaults.landscapeX,
                 landscapeY = defaults.landscapeY,
+                horizontalAlignment = defaults.horizontalAlignment,
+                verticalAnchor = defaults.verticalAnchor,
             )
         }
     }
@@ -168,6 +172,8 @@ object OverlayPreferences {
             portraitY = prefs.getInt(KEY_PORTRAIT_Y, d.portraitY),
             landscapeX = prefs.getInt(KEY_LANDSCAPE_X, d.landscapeX),
             landscapeY = prefs.getInt(KEY_LANDSCAPE_Y, d.landscapeY),
+            horizontalAlignment = parseEnum(prefs.getString(KEY_HORIZONTAL_ALIGNMENT, null), d.horizontalAlignment),
+            verticalAnchor = parseEnum(prefs.getString(KEY_VERTICAL_ANCHOR, null), d.verticalAnchor),
         ).sanitized()
     }
 
@@ -196,6 +202,8 @@ object OverlayPreferences {
             putInt(KEY_PORTRAIT_Y, config.portraitY)
             putInt(KEY_LANDSCAPE_X, config.landscapeX)
             putInt(KEY_LANDSCAPE_Y, config.landscapeY)
+            putString(KEY_HORIZONTAL_ALIGNMENT, config.horizontalAlignment.name)
+            putString(KEY_VERTICAL_ANCHOR, config.verticalAnchor.name)
         }
     }
 

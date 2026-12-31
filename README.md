@@ -54,9 +54,10 @@
 | :--- | :--- |
 | **SDHMS Device Health** | Non-destructive LSPosed hooks for `com.sec.android.sdhms` — thermal delta offset and cap-release switches without modifying SDHMS app data. |
 | **Samsung HyPer Priority Lanes** | Managed priority leases for CPU UFC, Xclipse 920 GPU, and LITTLE headroom via the bundled companion worker with boot-fenced recovery. |
-| **Clocks, Governors & Display** | Per-cluster CPU (`policy0` / `policy4` / `policy7`) and GPU frequency ceilings, governor control, presets, and refresh-rate locking inside a clean Material 3 Jetpack Compose UI. |
+| **Clocks, Governors & Display** | Per-cluster CPU (`policy0` / `policy4` / `policy7`) and GPU frequency ceilings, governor control, 4 live-calibrated S23 FE presets (**Light**, **Daily**, **Gaming**, **Maximum**) plus Snapdragon presets, and refresh-rate locking inside a clean Material 3 Jetpack Compose UI. |
+| **Energy Map & A/B Comparator** | Live kernel EMS energy tables for LITTLE, MID, BIG, and DSU with interactive A/B clock-pair comparison showing rail voltage knees, peak ceilings, and efficiency drop-offs. |
 | **Native C11 Low-Overhead Telemetry** | Standalone ARM64 C11 root probe using retained sysfs file descriptors (`pread`) with selective section bitmasks — real-time battery wattage (`avminfo` parity), S2MPS25/26 PMIC per-cluster/GPU rails, clocks, TMU thermals, and per-core load. |
-| **Floating Overlay & Live Chip** | Strictly opt-in software-layer HUD (pass-through by default, 4 layouts, screen-off pause) plus ongoing & Android 16 / One UI 8+ status-bar Live Chip with Compact / Standard / Marquee widths. |
+| **Floating Overlay & Live Chip** | Strictly opt-in software-layer HUD (pass-through by default, top-bezel transparent strip, center/edge snap, 60–150% text scale, screen-off pause) plus ongoing & Android 16 / One UI 8+ status-bar Live Chip with Compact / Standard / Marquee widths. |
 
 ---
 
