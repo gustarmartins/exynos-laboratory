@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -332,6 +333,7 @@ open class TelemetryOverlayService : Service() {
 
         val config = OverlayPreferences.current(this)
         if (overlayAttached) {
+            overlayView?.resetWidthHighWater()
             updateOverlayPositionFromConfig(config)
             lastSnapshot?.let { snap ->
                 overlayView?.render(
@@ -621,6 +623,9 @@ open class TelemetryOverlayService : Service() {
         emsModel = ClusterPowerAttribution.parseEmsTables(
             energyRaw = sections["EMS_ENERGY"],
             staticRaw = sections["EMS_STATIC"],
+            dsuRaw = sections["EMS_DSU"],
+            debugfsRaw = sections["DEBUGFS_EM"],
+            metaRaw = sections["CPU_EM_META"],
         )
 
         val oppMap = mapOf(
@@ -667,23 +672,28 @@ open class TelemetryOverlayService : Service() {
         val wm = windowManager ?: return
         val (baseX, baseY) = activeCoordinates(config)
         val (shiftX, shiftY) = currentShiftOffset(config)
-        val (clampedX, clampedY) = clampCoordinates(baseX + shiftX, baseY + shiftY)
+        val (clampedX, clampedY) = resolveCurrentOverlayPosition(config, viewW = 0, viewH = 0)
 
         if (!overlayAttached || overlayView == null) {
             val view = FloatingOverlayView(
                 context = this,
                 onDragMove = { newX, newY ->
                     val lp = overlayParams ?: return@FloatingOverlayView
-                    lp.x = newX
-                    lp.y = newY
+                    val cfg = OverlayPreferences.current(this)
+                    val (dragX, dragY) = resolveDraggedOverlayPosition(cfg, newX, newY)
+                    lp.x = dragX
+                    lp.y = dragY
                     runCatching { wm.updateViewLayout(overlayView, lp) }
                 },
                 onDragEnd = { finalX, finalY ->
+                    val cfg = OverlayPreferences.current(this)
+                    val saveX = if (cfg.horizontalAlignment == OverlayHorizontalAlignment.MANUAL) finalX else activeCoordinates(cfg).first
+                    val saveY = if (cfg.verticalAnchor == OverlayVerticalAnchor.MANUAL) finalY else activeCoordinates(cfg).second
                     OverlayPreferences.updatePositionIfDirty(
                         context = this,
                         isLandscape = lastIsLandscape,
-                        x = finalX,
-                        y = finalY,
+                        x = saveX,
+                        y = saveY,
                         force = true,
                     )
                 },
@@ -694,11 +704,20 @@ open class TelemetryOverlayService : Service() {
                 windowX = { overlayParams?.x ?: activeCoordinates(OverlayPreferences.current(this)).first },
                 windowY = { overlayParams?.y ?: activeCoordinates(OverlayPreferences.current(this)).second },
                 maxBounds = { currentMaxOverlayBounds() },
+                maxWidth = { currentDisplaySize().first },
+                onPreferredWidthChanged = { widthPx -> applyOverlayPreferredWidth(widthPx) },
             )
             val initialChips = lastSnapshot?.let { snap ->
                 OverlayMetricsFormatter.formatChips(snap, config.enabledOverlayMetrics, snap.clusterPower)
             }.orEmpty()
             view.render(initialChips, config)
+            val initW = view.preferredWindowWidth.takeIf { it > 0 } ?: 0
+            if (view.preferredWindowWidth > 0) {
+                params.width = view.preferredWindowWidth
+            }
+            val (initX, initY) = resolveCurrentOverlayPosition(config, viewW = initW, viewH = 0)
+            params.x = initX
+            params.y = initY
 
             try {
                 wm.addView(view, params)
@@ -718,18 +737,20 @@ open class TelemetryOverlayService : Service() {
 
         val view = overlayView ?: return
         val params = overlayParams ?: return
+        val effectiveW = params.width.takeIf { it > 0 } ?: view.width
+        val (resolvedX, resolvedY) = resolveCurrentOverlayPosition(config, viewW = effectiveW, viewH = view.height)
         var layoutChanged = false
 
         if (lastTouchInteractive != config.touchInteractive) {
-            val rebuilt = FloatingOverlayView.buildLayoutParams(this, config, clampedX, clampedY)
+            val rebuilt = FloatingOverlayView.buildLayoutParams(this, config, resolvedX, resolvedY)
             params.flags = rebuilt.flags
             params.alpha = rebuilt.alpha
             lastTouchInteractive = config.touchInteractive
             layoutChanged = true
         }
-        if (params.x != clampedX || params.y != clampedY) {
-            params.x = clampedX
-            params.y = clampedY
+        if (params.x != resolvedX || params.y != resolvedY) {
+            params.x = resolvedX
+            params.y = resolvedY
             layoutChanged = true
         }
         if (layoutChanged) {
@@ -752,7 +773,9 @@ open class TelemetryOverlayService : Service() {
     private fun applyPositionNudge(dxPx: Int, dyPx: Int) {
         val config = OverlayPreferences.current(this)
         val (curX, curY) = activeCoordinates(config)
-        val (newX, newY) = clampCoordinates(curX + dxPx, curY + dyPx)
+        val effDx = if (config.horizontalAlignment == OverlayHorizontalAlignment.MANUAL) dxPx else 0
+        val effDy = if (config.verticalAnchor == OverlayVerticalAnchor.MANUAL) dyPx else 0
+        val (newX, newY) = clampCoordinates(curX + effDx, curY + effDy)
         OverlayPreferences.updatePositionIfDirty(
             context = this,
             isLandscape = lastIsLandscape,
@@ -767,9 +790,8 @@ open class TelemetryOverlayService : Service() {
         val view = overlayView ?: return
         val params = overlayParams ?: return
         if (!overlayAttached) return
-        val (baseX, baseY) = activeCoordinates(config)
-        val (shiftX, shiftY) = currentShiftOffset(config)
-        val (clampedX, clampedY) = clampCoordinates(baseX + shiftX, baseY + shiftY)
+        val effectiveW = params.width.takeIf { it > 0 } ?: view.width
+        val (clampedX, clampedY) = resolveCurrentOverlayPosition(config, viewW = effectiveW, viewH = view.height)
         if (params.x != clampedX || params.y != clampedY) {
             params.x = clampedX
             params.y = clampedY
@@ -803,11 +825,83 @@ open class TelemetryOverlayService : Service() {
     private fun activeCoordinates(config: OverlayConfig): Pair<Int, Int> =
         if (lastIsLandscape) config.landscapeX to config.landscapeY else config.portraitX to config.portraitY
 
-    private fun currentMaxOverlayBounds(): Pair<Int, Int> {
+    private fun applyOverlayPreferredWidth(widthPx: Int) {
+        if (!overlayAttached) return
+        val wm = windowManager ?: return
+        val view = overlayView ?: return
+        val params = overlayParams ?: return
+        val config = OverlayPreferences.current(this)
+        val effectiveW = if (widthPx > 0) widthPx else view.width
+        val (targetX, targetY) = resolveCurrentOverlayPosition(config, viewW = effectiveW, viewH = view.height)
+        if (params.width != widthPx || params.x != targetX || params.y != targetY) {
+            params.width = widthPx
+            params.x = targetX
+            params.y = targetY
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
+    private fun resolveCurrentOverlayPosition(
+        config: OverlayConfig,
+        viewW: Int,
+        viewH: Int,
+    ): Pair<Int, Int> {
+        val (baseX, baseY) = activeCoordinates(config)
+        val (shiftX, shiftY) = currentShiftOffset(config)
+        val (screenW, screenH) = currentDisplaySize()
+        val statusBarTopPx = currentStatusBarTopPx()
+        val density = resources.displayMetrics.density
+        return resolveOverlayPosition(
+            screenW = screenW,
+            screenH = screenH,
+            viewW = viewW,
+            viewH = viewH,
+            statusBarTopPx = statusBarTopPx,
+            edgeMarginPx = (8f * density).roundToInt(),
+            statusBarGapPx = (4f * density).roundToInt(),
+            baseX = baseX,
+            baseY = baseY,
+            shiftX = shiftX,
+            shiftY = shiftY,
+            horizontalAlignment = config.horizontalAlignment,
+            verticalAnchor = config.verticalAnchor,
+        )
+    }
+
+    private fun resolveDraggedOverlayPosition(
+        config: OverlayConfig,
+        dragX: Int,
+        dragY: Int,
+    ): Pair<Int, Int> {
+        val view = overlayView
+        val effectiveW = overlayParams?.width?.takeIf { it > 0 } ?: (view?.width ?: 0)
+        val effectiveH = view?.height ?: 0
+        val (alignedX, alignedY) = resolveCurrentOverlayPosition(config, effectiveW, effectiveH)
+        val outX = if (config.horizontalAlignment == OverlayHorizontalAlignment.MANUAL) dragX else alignedX
+        val outY = if (config.verticalAnchor == OverlayVerticalAnchor.MANUAL) dragY else alignedY
+        return outX to outY
+    }
+
+    private fun currentStatusBarTopPx(): Int = runCatching {
+        windowManager?.currentWindowMetrics?.windowInsets
+            ?.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
+            ?.top
+            ?: 0
+    }.getOrDefault(0).coerceAtLeast(0)
+
+    private fun currentDisplaySize(): Pair<Int, Int> {
         val bounds = runCatching { windowManager?.currentWindowMetrics?.bounds }.getOrNull()
-        val screenW = bounds?.width() ?: resources.displayMetrics.widthPixels
-        val screenH = bounds?.height() ?: resources.displayMetrics.heightPixels
-        val viewW = overlayView?.width ?: 0
+        val screenW = (bounds?.width() ?: resources.displayMetrics.widthPixels).coerceAtLeast(1)
+        val screenH = (bounds?.height() ?: resources.displayMetrics.heightPixels).coerceAtLeast(1)
+        return screenW to screenH
+    }
+
+    private fun currentMaxOverlayBounds(): Pair<Int, Int> {
+        val (screenW, screenH) = currentDisplaySize()
+        val viewW = maxOf(
+            overlayView?.width ?: 0,
+            overlayParams?.width?.takeIf { it > 0 } ?: 0,
+        )
         val viewH = overlayView?.height ?: 0
         return (screenW - viewW).coerceAtLeast(0) to (screenH - viewH).coerceAtLeast(0)
     }
@@ -931,6 +1025,42 @@ open class TelemetryOverlayService : Service() {
 
         private fun isLandscapeConfig(config: Configuration): Boolean =
             config.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+        internal fun resolveOverlayPosition(
+            screenW: Int,
+            screenH: Int,
+            viewW: Int,
+            viewH: Int,
+            statusBarTopPx: Int,
+            edgeMarginPx: Int,
+            statusBarGapPx: Int,
+            baseX: Int,
+            baseY: Int,
+            shiftX: Int,
+            shiftY: Int,
+            horizontalAlignment: OverlayHorizontalAlignment,
+            verticalAnchor: OverlayVerticalAnchor,
+        ): Pair<Int, Int> {
+            val safeW = viewW.coerceAtLeast(0)
+            val safeH = viewH.coerceAtLeast(0)
+            val maxX = (screenW - safeW).coerceAtLeast(0)
+            val maxY = (screenH - safeH).coerceAtLeast(0)
+            val rawX = when (horizontalAlignment) {
+                OverlayHorizontalAlignment.MANUAL -> baseX
+                OverlayHorizontalAlignment.START -> edgeMarginPx
+                OverlayHorizontalAlignment.CENTER -> (screenW - safeW) / 2
+                OverlayHorizontalAlignment.END -> screenW - safeW - edgeMarginPx
+            }
+            val rawY = when (verticalAnchor) {
+                OverlayVerticalAnchor.MANUAL -> baseY
+                OverlayVerticalAnchor.TOP_EDGE -> 0
+                OverlayVerticalAnchor.IN_STATUS_BAR ->
+                    if (statusBarTopPx > 0) ((statusBarTopPx - safeH) / 2).coerceAtLeast(0) else baseY
+                OverlayVerticalAnchor.BELOW_STATUS_BAR ->
+                    if (statusBarTopPx > 0) statusBarTopPx + statusBarGapPx else baseY
+            }
+            return (rawX + shiftX).coerceIn(0, maxX) to (rawY + shiftY).coerceIn(0, maxY)
+        }
 
         private fun splitMarkedSections(raw: String): Map<String, String> {
             val out = LinkedHashMap<String, StringBuilder>()

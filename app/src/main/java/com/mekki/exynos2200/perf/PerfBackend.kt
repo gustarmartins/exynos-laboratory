@@ -45,6 +45,7 @@ internal data class BackendSnapshot(
     val clusters: List<PerfCluster>,
     val gpu: PerfGpuControl?,
     val ufcMaxTable: List<UfcMaxRow> = emptyList(),
+    val energyModel: EmsEnergyModel? = null,
     val priorities: Map<PriorityResource, PriorityLaneState>,
     val display: DisplayRefreshState,
     val samsung: SamsungControlsState,
@@ -724,8 +725,21 @@ OWNER=%s
         if (rawClusters.isNotEmpty() && common.containsKey("VENDOR_GOV")) {
             bootGovernors = BootGovernors(common["VENDOR_GOV"]?.trim(), common["KERNEL_GOV"]?.trim())
         }
-        if (emsEnergyModel == null && (sections.containsKey("EMS_ENERGY") || sections.containsKey("EMS_STATIC"))) {
-            emsEnergyModel = ClusterPowerAttribution.parseEmsTables(sections["EMS_ENERGY"], sections["EMS_STATIC"])
+        if (emsEnergyModel == null && (
+                sections.containsKey("EMS_ENERGY") ||
+                    sections.containsKey("EMS_STATIC") ||
+                    sections.containsKey("EMS_DSU") ||
+                    sections.containsKey("DEBUGFS_EM") ||
+                    sections.containsKey("CPU_EM_META")
+                )
+        ) {
+            emsEnergyModel = ClusterPowerAttribution.parseEmsTables(
+                energyRaw = sections["EMS_ENERGY"],
+                staticRaw = sections["EMS_STATIC"],
+                dsuRaw = sections["EMS_DSU"],
+                debugfsRaw = sections["DEBUGFS_EM"],
+                metaRaw = sections["CPU_EM_META"],
+            )
         }
         val liveClusters = rawClusters.map { it.withLimiter(throttleSignals) }
         val liveGpu = rawGpu?.withLimiter(throttleSignals)
@@ -756,6 +770,7 @@ OWNER=%s
             if (moduleSnapshot != null) return moduleSnapshot.copy(
                 clusters = moduleSnapshot.clusters.map { it.withLimiter(throttleSignals) },
                 gpu = moduleSnapshot.gpu?.withLimiter(throttleSignals),
+                energyModel = emsEnergyModel,
                 sdhmsProcess = sdhmsProcess,
             )
             return buildDirectRootSnapshot(
@@ -770,7 +785,7 @@ OWNER=%s
                 ufcMaxTable = ufcMaxTable,
                 thermal = thermal,
                 controllerBusy = true,
-            ).copy(sdhmsProcess = sdhmsProcess, clocksUnknown = true)
+            ).copy(energyModel = emsEnergyModel, sdhmsProcess = sdhmsProcess, clocksUnknown = true)
         }
 
         val readError = if (liveClusters.isEmpty()) {
@@ -790,7 +805,7 @@ OWNER=%s
             ufcMaxTable = ufcMaxTable,
             thermal = thermal,
             readError = readError,
-        ).copy(sdhmsProcess = sdhmsProcess)
+        ).copy(energyModel = emsEnergyModel, sdhmsProcess = sdhmsProcess)
     }
 
     private fun splitMarkedSections(raw: String): Map<String, String> {

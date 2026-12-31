@@ -11,6 +11,13 @@ import androidx.lifecycle.viewModelScope
 import com.mekki.exynos2200.AppLog
 import com.mekki.exynos2200.ThermalLoss
 import com.mekki.exynos2200.ThermalWatch
+import com.mekki.exynos2200.gos.GosAutoTempMode
+import com.mekki.exynos2200.gos.GosBridge
+import com.mekki.exynos2200.gos.GosFeatureFlag
+import com.mekki.exynos2200.gos.GosSavedPrefs
+import com.mekki.exynos2200.gos.GosSavedPrefsStore
+import com.mekki.exynos2200.gos.GosSiopMode
+import com.mekki.exynos2200.gos.mergeGosRead
 import com.mekki.exynos2200.root.LibsuRootRunner
 import com.mekki.exynos2200.root.RootCommandRunner
 import com.mekki.exynos2200.root.ShellLane
@@ -90,6 +97,9 @@ class ExynosPerfViewModel(
         DirectClocks(application),
     )
     private val sdhmsBridge = SdhmsBridge(application, runner, sdhmsBinder)
+    private val gosBridge = GosBridge(application, runner)
+    private val gosMutex = Mutex()
+    private var gosJob: Job? = null
     @Volatile private var lastObservedSdhmsProcess: SdhmsProcessIdentity? = null
     private val thermalBypass = ThermalBypassController(application, runner)
     private val pending = PendingChanges(application)
@@ -193,7 +203,9 @@ class ExynosPerfViewModel(
         capsJob?.cancel()
         backend.clearCapsCache()
         refreshSdhmsQuick()
+        val healGos = _state.value.gos.loadedOnce && _state.value.gos.error != null
         refresh(resetShell = true)
+        if (healGos) refreshGos(force = true)
     }
 
     fun refreshOnResume() {
@@ -346,16 +358,20 @@ class ExynosPerfViewModel(
                             customPresets = PerfPresets.loadCustomPresets(app),
                             lastAppliedPresetId = PerfPresets.loadLastApplied(app),
                             thermalBypass = thermalBypass.loadPreferences(),
+                            gos = _state.value.gos.copy(savedPrefs = GosSavedPrefsStore.load(app)),
                         )
                     }
                     _state.update { it.copy(display = saved.display, topologyHint = saved.topologyHint,
                         customPresets = saved.customPresets, thermalBypass = saved.thermalBypass,
+                        gos = it.gos.copy(savedPrefs = saved.gos.savedPrefs),
                         lastAppliedPresetId = it.lastAppliedPresetId ?: saved.lastAppliedPresetId) }
                 }
                 val startWrite = controllerMutex.withLock {
                     if (resetShell) {
                         powerStream.closeStream()
-                        thermalBypassMutex.withLock { backend.resetShell() }
+                        gosMutex.withLock {
+                            thermalBypassMutex.withLock { backend.resetShell() }
+                        }
                     }
                     lastWriteSeq.get()
                 }
@@ -734,6 +750,7 @@ class ExynosPerfViewModel(
                 clusters = mergedClusters,
                 gpu = mergedGpu,
                 ufcMaxTable = if (snap.ufcMaxTable.isNotEmpty()) snap.ufcMaxTable else cur.ufcMaxTable,
+                energyModel = snap.energyModel ?: cur.energyModel,
                 clusterTargets = mergedClusterTargets,
                 gpuTarget = mergedGpuTarget,
                 sample = mergedSample,
@@ -2334,5 +2351,176 @@ class ExynosPerfViewModel(
                 }
             }
         }
+    }
+
+    fun refreshGos(force: Boolean = false) {
+        val current = _state.value
+        if (!current.isRootReady || !current.samsung.isSamsung) return
+        if (!force && (current.gos.loadedOnce || current.gos.loading)) return
+        if (gosJob?.isActive == true && !force) return
+        if (current.busyControls.any { it.startsWith("gos") } && !force) return
+        gosJob?.cancel()
+        gosJob = viewModelScope.launch {
+            gosMutex.withLock {
+                _state.update { it.copy(gos = it.gos.copy(loading = true, error = null)) }
+                try {
+                    val next = withContext(Dispatchers.IO) { gosBridge.readState() }
+                    _state.update { cur -> cur.copy(gos = mergeGosRead(cur.gos, next)) }
+                } finally {
+                    _state.update { cur ->
+                        if (cur.gos.loading) cur.copy(gos = cur.gos.copy(loading = false)) else cur
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateSavedGosPrefs(transform: (GosSavedPrefs) -> GosSavedPrefs): GosSavedPrefs {
+        val updated = transform(_state.value.gos.savedPrefs)
+        GosSavedPrefsStore.save(getApplication(), updated)
+        _state.update { cur -> cur.copy(gos = cur.gos.copy(savedPrefs = updated)) }
+        return updated
+    }
+
+    private fun runGosMutation(
+        controlKey: String = "gos",
+        onSuccessSave: ((GosSavedPrefs) -> GosSavedPrefs)? = null,
+        block: suspend () -> ActionResult,
+    ) {
+        val current = _state.value
+        if (!current.isRootReady || !current.samsung.isSamsung) return
+        feedbackDismissJobs.remove(controlKey)?.cancel()
+        _state.update { cur ->
+            cur.copy(
+                busyControls = cur.busyControls + controlKey,
+                feedback = cur.feedback - controlKey,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                gosMutex.withLock {
+                    val res = withContext(Dispatchers.IO) { block() }
+                    if (res.ok && onSuccessSave != null) {
+                        val updated = updateSavedGosPrefs(onSuccessSave)
+                        if (updated.applyOnBoot) {
+                            withContext(Dispatchers.IO) { gosBridge.syncBootReplayFile(updated) }
+                        }
+                    }
+                    val fresh = withContext(Dispatchers.IO) { gosBridge.readState() }
+                    val successText = res.message.trim().takeIf { it.isNotEmpty() && !it.startsWith("{") }
+                        ?: appString(R.string.gos_updated)
+                    val fb = if (!res.ok) {
+                        ControlFeedback(res.message, isError = true)
+                    } else {
+                        ControlFeedback(successText, isError = false)
+                    }
+                    _state.update { cur ->
+                        cur.copy(
+                            gos = mergeGosRead(cur.gos, fresh),
+                            busyControls = cur.busyControls - controlKey,
+                            feedback = cur.feedback + (controlKey to fb),
+                            recentLog = (cur.recentLog + "[$controlKey] ${if (res.ok) successText else res.message}").takeLast(12),
+                        )
+                    }
+                    scheduleFeedbackAutoDismiss(controlKey, fb)
+                }
+            } finally {
+                _state.update { cur ->
+                    if (controlKey in cur.busyControls) cur.copy(busyControls = cur.busyControls - controlKey) else cur
+                }
+            }
+        }
+    }
+
+    fun applyGosGlobalMode(mode: GosSiopMode) = runGosMutation(
+        controlKey = "gos-mode",
+        onSuccessSave = { it.copy(siopMode = mode) },
+    ) {
+        gosBridge.setGlobalSiopMode(mode)
+    }
+
+    fun applyGosAllowMoreHeat(enabled: Boolean) = runGosMutation(
+        controlKey = "gos-heat",
+        onSuccessSave = { it.copy(allowMoreHeat = enabled) },
+    ) {
+        gosBridge.setAllowMoreHeat(enabled)
+    }
+
+    fun applyGosAutoTempControl(mode: GosAutoTempMode) = runGosMutation(
+        controlKey = "gos-autotemp",
+        onSuccessSave = { it.copy(autoTempControl = mode) },
+    ) {
+        gosBridge.setAutoTempControl(mode)
+    }
+
+    fun applyGosGameResolution(packageName: String, dssPercent: Float?) = runGosMutation("gos-game:$packageName") {
+        gosBridge.setGameResolution(packageName, dssPercent)
+    }
+
+    fun applyGosGameFpsCap(packageName: String, fps: Float?) = runGosMutation("gos-game:$packageName") {
+        gosBridge.setGameFpsCap(packageName, fps)
+    }
+
+    fun applyGosGameMode(packageName: String, mode: GosSiopMode?) = runGosMutation("gos-game:$packageName") {
+        gosBridge.setGameSiopMode(packageName, mode)
+    }
+
+    fun applyGosGameFrameBooster(packageName: String, enabled: Boolean) = runGosMutation("gos-game:$packageName") {
+        gosBridge.setGameFrameBooster(packageName, enabled)
+    }
+
+    fun applyGosPowerPreset(withFrameBooster: Boolean) = runGosMutation(
+        controlKey = "gos-preset",
+        onSuccessSave = { it.withPowerPreset(withFrameBooster) },
+    ) {
+        gosBridge.applyPowerPreset(withFrameBooster)
+    }
+
+    fun toggleGosFeatureFlag(flag: GosFeatureFlag) = runGosMutation(
+        controlKey = "gos-flag:${flag.name}",
+        onSuccessSave = { it.withToggledFlag(flag) },
+    ) {
+        gosBridge.toggleGlobalFeatureFlag(flag)
+    }
+
+    fun reapplySavedGosPrefs() {
+        val saved = _state.value.gos.savedPrefs
+        if (!saved.hasAny) return
+        runGosMutation("gos-reapply-saved") {
+            gosBridge.applySavedPrefs(saved)
+        }
+    }
+
+    fun setGosApplyOnBoot(enabled: Boolean) {
+        val updated = updateSavedGosPrefs { it.copy(applyOnBoot = enabled) }
+        runGosMutation("gos-boot-replay") {
+            gosBridge.syncBootReplayFile(updated)
+        }
+    }
+
+    fun clearSavedGosPrefs() {
+        GosSavedPrefsStore.clear(getApplication())
+        val cleared = GosSavedPrefs()
+        _state.update { cur -> cur.copy(gos = cur.gos.copy(savedPrefs = cleared)) }
+        runGosMutation("gos-clear-saved") {
+            gosBridge.syncBootReplayFile(cleared)
+            ActionResult.success(appString(R.string.gos_saved_cleared))
+        }
+    }
+
+    fun unlockAllDownscaledGosGames() = runGosMutation("gos-unlock-all") {
+        val targets = _state.value.gos.games.filter { it.isGosForcedDownscale }
+        if (targets.isEmpty()) return@runGosMutation ActionResult.success("No GOS-downscaled games.")
+        var failed = 0
+        var lastErr = ""
+        for (game in targets) {
+            val r = gosBridge.setGameResolution(game.packageName, 100f)
+            if (!r.ok) {
+                failed++
+                lastErr = r.message
+            }
+        }
+        if (failed == 0) ActionResult.success("Unlocked 100% native resolution for ${targets.size} game(s).")
+        else ActionResult.error("$failed of ${targets.size} failed: $lastErr")
     }
 }

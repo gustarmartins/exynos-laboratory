@@ -287,7 +287,7 @@ class PerfBackendDispatchTest {
             id = "policy7", cores = "7", governor = "energy_aware",
             governors = listOf("energy_step", "energy_aware", "schedutil"),
             currentKhz = 1800000L, minKhz = 576000L, maxKhz = 2803000L, effectiveMaxKhz = 2803000L,
-            requestedMaxKhz = null, frequenciesKhz = listOf(576000L, 2016000L, 2112000L, 2208000L, 2304000L, 2400000L, 2515000L, 2707000L, 2803000L),
+            requestedMaxKhz = null, frequenciesKhz = listOf(576000L, 1728000L, 1824000L, 1920000L, 2016000L, 2112000L, 2208000L, 2304000L, 2400000L, 2515000L, 2707000L, 2803000L),
         )
         val gpu = PerfGpuControl(
             kind = "sgpu", path = "/sys/class/devfreq/16e00000.sgpu", hzMultiplier = 1000L,
@@ -343,8 +343,10 @@ class PerfBackendDispatchTest {
     fun directRootCpuAndPresetWritesWorkWithoutModule() = runBlocking {
         val runner = RecordingRunner { cmd ->
             when {
-                "scaling_governor" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=2016000\n", "")
-                "sgpu" in cmd -> CommandResult(0, "GOV=sgpu_governor\nMIN=500000\nMAX=903000\n", "")
+                "scaling_governor" in cmd && "policy0" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=1728000\n", "")
+                "scaling_governor" in cmd && "policy4" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=1920000\n", "")
+                "scaling_governor" in cmd && "policy7" in cmd -> CommandResult(0, "GOV=energy_step\nMAX=2112000\n", "")
+                "sgpu" in cmd -> CommandResult(0, "GOV=sgpu_governor\nMIN=500000\nMAX=1095000\n", "")
                 else -> CommandResult(0, "", "")
             }
         }
@@ -775,30 +777,37 @@ class PerfBackendDispatchTest {
         val driftedClusters = base.clusters.map { cluster ->
             when (cluster.id) {
                 "policy0" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 1728000L, effectiveMaxKhz = 1728000L)
-                "policy4" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 2208000L, effectiveMaxKhz = 2515000L)
-                "policy7" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 2400000L, effectiveMaxKhz = 2707000L)
+                "policy4" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 1920000L, effectiveMaxKhz = 2515000L)
+                "policy7" -> cluster.copy(saved = true, governor = "energy_step", requestedMaxKhz = 2112000L, effectiveMaxKhz = 2707000L)
                 else -> cluster
             }
         }
         val matchingPriorities = mapOf(
             PriorityResource.CPU_UFC to PriorityLaneState(PriorityResource.CPU_UFC, enabled = true, verifiedActive = true, maxKhz = 2707000, resourceRevision = 9),
             PriorityResource.LITTLE_HEADROOM to PriorityLaneState(PriorityResource.LITTLE_HEADROOM, enabled = true, verifiedActive = true, maxKhz = 1824000, resourceRevision = 8),
-            PriorityResource.GPU to PriorityLaneState(PriorityResource.GPU, enabled = true, verifiedActive = true, maxKhz = 999000, resourceRevision = 7),
+            PriorityResource.GPU to PriorityLaneState(PriorityResource.GPU, enabled = true, verifiedActive = true, maxKhz = 1095000, resourceRevision = 7),
         )
         val state = base.copy(
             revision = 10L,
             bootId = "boot-drift",
             module = ModuleStatus(installed = true, enabled = true),
             clusters = driftedClusters,
-            gpu = base.gpu?.copy(saved = true, min = 500000L, max = 999000L),
+            gpu = base.gpu?.copy(saved = true, min = 500000L, max = 1095000L),
             priorities = matchingPriorities,
+            sdhms = SdhmsThermalState(
+                enabled = true,
+                thermalDeltaC = 6,
+                releaseBrightness = true,
+                releaseCpuCaps = true,
+                releaseGpuCaps = true,
+            ),
         )
-        val preset = PerfPresets.builtInPresets(state).first { it.id == "builtin:exynos2200-daily-heavy" }
+        val preset = PerfPresets.builtInPresets(state).first { it.id == "builtin:exynos2200-gaming-sustained" }
         val result = PerfBackend(runner).applyPreset(state, preset)
         assertTrue(result.ok, result.message)
         assertEquals(2, runner.commands.size)
-        assertTrue(runner.commands[0].contains("policy policy4 energy_step 2208000"))
-        assertTrue(runner.commands[1].contains("policy policy7 energy_step 2400000"))
+        assertTrue(runner.commands[0].contains("policy policy4 energy_step 1920000"))
+        assertTrue(runner.commands[1].contains("policy policy7 energy_step 2112000"))
     }
 
     @Test

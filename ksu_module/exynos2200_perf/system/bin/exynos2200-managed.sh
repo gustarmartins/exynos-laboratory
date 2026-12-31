@@ -677,6 +677,45 @@ managed_scrub_prior_boot_priority() {
         managed_set_policy "$@" || :
     fi
 }
+gos_boot_replay() {
+    _gbr_conf=$STATE_DIR/gos-boot-replay.conf
+    [ -f "$_gbr_conf" ] && [ ! -L "$_gbr_conf" ] || return 0
+    _gbr_enabled=0
+    _gbr_apk=''
+    _gbr_b64=''
+    _gbr_heat=''
+    _gbr_autotemp=''
+    while IFS='=' read -r _gbr_k _gbr_v || [ -n "$_gbr_k$_gbr_v" ]; do
+        case "$_gbr_k" in
+            ENABLED) _gbr_enabled=$_gbr_v ;;
+            APK_PATH) _gbr_apk=$_gbr_v ;;
+            PAYLOAD_B64) _gbr_b64=$_gbr_v ;;
+            ALLOW_MORE_HEAT) _gbr_heat=$_gbr_v ;;
+            AUTO_TEMP) _gbr_autotemp=$_gbr_v ;;
+        esac
+    done < "$_gbr_conf"
+    [ "$_gbr_enabled" = 1 ] || return 0
+    _gbr_live_apk=$(pm path com.mekki.exynos2200 2>/dev/null | sed -n 's/^package://p' | head -1)
+    [ -n "$_gbr_live_apk" ] && [ -r "$_gbr_live_apk" ] && _gbr_apk=$_gbr_live_apk
+    _gbr_db=/data/data/com.samsung.android.game.gos/databases/gos-db.db
+    if [ -n "$_gbr_b64" ] && [ -r "$_gbr_apk" ] && [ -f "$_gbr_db" ]; then
+        _gbr_owner=$(stat -c '%u:%g' "$_gbr_db" 2>/dev/null || true)
+        if (unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH=$_gbr_apk /system/bin/app_process /system/bin com.mekki.exynos2200.gos.GosIpcHelper write "$_gbr_db" set_global_data "$_gbr_b64" >/dev/null 2>&1); then
+            [ -n "$_gbr_owner" ] && chown "$_gbr_owner" "${_gbr_db}"* 2>/dev/null || :
+            log_msg "replayed saved GOS global prefs on boot"
+        else
+            log_msg "GOS boot replay write failed"
+        fi
+    fi
+    case "$_gbr_heat" in
+        0|30) settings put secure allow_more_heat_value "$_gbr_heat" >/dev/null 2>&1 || : ;;
+    esac
+    case "$_gbr_autotemp" in
+        0|1|2|3) settings put secure game_auto_temperature_control "$_gbr_autotemp" >/dev/null 2>&1 || : ;;
+    esac
+    am startservice -n com.samsung.android.game.gos/.service.MainIntentService --ei type 9 >/dev/null 2>&1 || :
+}
+
 managed_boot() {
     managed_scrub_prior_boot_priority
     _mb_thermal_takeover=
@@ -693,7 +732,9 @@ managed_boot() {
         log_msg "framework CPU check unavailable during boot, deferring until Android is ready"
     fi
     _mb_mode=$(managed_get BOOT_CPU none)
-    if [ "$_mb_mode" = none ] && ! grep -Eq '^(BOOT_(policy[0-9]+|GPU)|HIDE_NOTIFICATION_ICONS)=1$' "$MANAGED" 2>/dev/null; then return 0; fi
+    _mb_has_gos=0
+    [ -f "$STATE_DIR/gos-boot-replay.conf" ] && [ ! -L "$STATE_DIR/gos-boot-replay.conf" ] && _mb_has_gos=1
+    if [ "$_mb_mode" = none ] && [ "$_mb_has_gos" = 0 ] && ! grep -Eq '^(BOOT_(policy[0-9]+|GPU)|HIDE_NOTIFICATION_ICONS)=1$' "$MANAGED" 2>/dev/null; then return 0; fi
     _mb_boot=$(boot_id)
     [ -n "$_mb_boot" ] || return 1
     _mb_claim=$STATE_DIR/boot-$_mb_boot
@@ -707,6 +748,7 @@ managed_boot() {
     if [ "$(managed_get HIDE_NOTIFICATION_ICONS 0)" = 1 ]; then
         _mb_icons=$(statusbar_hidden) && managed_request "boot-$_mb_boot-icons" "$(managed_get REVISION 0)" boot notification-icons 1 "$_mb_icons"
     fi
+    [ "$_mb_has_gos" = 1 ] && gos_boot_replay || :
 }
 # A late module load can overlap a system_server restart while sys.boot_completed is still 1.
 # Retry outside the lock; never run managed_boot twice.

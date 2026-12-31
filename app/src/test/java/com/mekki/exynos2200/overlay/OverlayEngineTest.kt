@@ -527,6 +527,8 @@ class OverlayEngineTest {
                 portraitY = 340,
                 landscapeX = 220,
                 landscapeY = 90,
+                horizontalAlignment = OverlayHorizontalAlignment.CENTER,
+                verticalAnchor = OverlayVerticalAnchor.BELOW_STATUS_BAR,
             )
         }
         assertEquals(emptySet<OverlayMetric>(), updated.enabledOverlayMetrics)
@@ -542,6 +544,8 @@ class OverlayEngineTest {
         assertEquals(OverlayConfig.DEFAULT_PORTRAIT_Y, reset.portraitY)
         assertEquals(OverlayConfig.DEFAULT_LANDSCAPE_X, reset.landscapeX)
         assertEquals(OverlayConfig.DEFAULT_LANDSCAPE_Y, reset.landscapeY)
+        assertEquals(OverlayHorizontalAlignment.MANUAL, reset.horizontalAlignment)
+        assertEquals(OverlayVerticalAnchor.MANUAL, reset.verticalAnchor)
         // Non-position settings preserved
         assertTrue(reset.overlayEnabled)
         assertEquals(OverlayLayoutStyle.METRIC_GRID, reset.layoutStyle)
@@ -644,6 +648,210 @@ class OverlayEngineTest {
         val gridCfg = passThroughCfg.copy(layoutStyle = OverlayLayoutStyle.METRIC_GRID)
         view.render(chips2, gridCfg)
         assertEquals(2, view.rebuildCount)
+    }
+
+    @Test
+    fun singleLineBarResistsStaleShrunkFrameAndRetainsHighWaterWidthForLoad() {
+        val reportedWidths = mutableListOf<Int>()
+        val view = FloatingOverlayView(app, { _, _ -> }, { _, _ -> }, {})
+        view.bindWindowAccessors(
+            windowX = { 34 },
+            windowY = { 80 },
+            maxBounds = { 1080 to 2340 },
+            maxWidth = { 2400 },
+            onPreferredWidthChanged = { reportedWidths.add(it) },
+        )
+
+        val barCfg = OverlayConfig(
+            overlayEnabled = true,
+            layoutStyle = OverlayLayoutStyle.SINGLE_LINE_BAR,
+            enabledOverlayMetrics = setOf(
+                OverlayMetric.CLUSTER_LITTLE_POWER,
+                OverlayMetric.CLUSTER_MID_POWER,
+                OverlayMetric.CLUSTER_PRIME_POWER,
+                OverlayMetric.CPU_FREQS,
+                OverlayMetric.GPU_FREQ,
+                OverlayMetric.TEMP_BATTERY_SKIN,
+                OverlayMetric.CPU_USAGE,
+            ),
+        )
+        val wideSnap = OverlayMetricsFormatter.samplePreviewSnapshot().copy(
+            gpuClockMhz = 1209,
+            gpuBusyPercent = 100,
+            cpuTotalBusyPercent = 100f,
+        )
+        val wideChips = OverlayMetricsFormatter.formatChips(wideSnap, barCfg.enabledOverlayMetrics, wideSnap.clusterPower)
+        view.render(wideChips, barCfg)
+        val fullWidth = view.preferredWindowWidth
+        assertTrue("Expected positive preferred width for SINGLE_LINE_BAR", fullWidth > 0)
+        assertEquals(fullWidth, reportedWidths.last())
+
+        // Simulate a stale shrunk WindowManager frame: AT_MOST(halfWidth) must NOT clamp the bar.
+        val staleHalfSpec = View.MeasureSpec.makeMeasureSpec(fullWidth / 2, View.MeasureSpec.AT_MOST)
+        val wrapHeightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        view.measure(staleHalfSpec, wrapHeightSpec)
+        assertEquals(fullWidth, view.measuredWidth)
+
+        // Shrinking values (e.g. GPU drops to idle, LOAD drops to 4%) keeps high-water width with zero WMS churn.
+        val narrowSnap = wideSnap.copy(
+            gpuClockMhz = null,
+            gpuBusyPercent = 0,
+            cpuTotalBusyPercent = 4f,
+        )
+        val narrowChips = OverlayMetricsFormatter.formatChips(narrowSnap, barCfg.enabledOverlayMetrics, narrowSnap.clusterPower)
+        val reportsBeforeShrink = reportedWidths.size
+        view.render(narrowChips, barCfg)
+        assertEquals(fullWidth, view.preferredWindowWidth)
+        assertEquals(reportsBeforeShrink, reportedWidths.size)
+
+        // Growing back wider than high-water still expands immediately.
+        view.measure(staleHalfSpec, wrapHeightSpec)
+        assertEquals(fullWidth, view.measuredWidth)
+
+        // Switching to a vertical layout resets window width back to WRAP_CONTENT.
+        view.render(narrowChips, barCfg.copy(layoutStyle = OverlayLayoutStyle.MULTI_ROW_HUD))
+        assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, view.preferredWindowWidth)
+        assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, reportedWidths.last())
+    }
+
+    @Test
+    fun resolveOverlayPositionCentersAndSnapsToStatusBarAccurately() {
+        // Exact display centering for a 1019px bar on a 1080px screen -> (1080-1019)/2 = 30
+        assertEquals(
+            30 to 80,
+            TelemetryOverlayService.resolveOverlayPosition(
+                screenW = 1080,
+                screenH = 2340,
+                viewW = 1019,
+                viewH = 48,
+                statusBarTopPx = 76,
+                edgeMarginPx = 17,
+                statusBarGapPx = 8,
+                baseX = 55,
+                baseY = 80,
+                shiftX = 0,
+                shiftY = 0,
+                horizontalAlignment = OverlayHorizontalAlignment.CENTER,
+                verticalAnchor = OverlayVerticalAnchor.MANUAL,
+            ),
+        )
+        // OLED pixel shift moves around the exact center line
+        assertEquals(
+            32 to 85,
+            TelemetryOverlayService.resolveOverlayPosition(
+                screenW = 1080,
+                screenH = 2340,
+                viewW = 1019,
+                viewH = 48,
+                statusBarTopPx = 76,
+                edgeMarginPx = 17,
+                statusBarGapPx = 8,
+                baseX = 55,
+                baseY = 80,
+                shiftX = 2,
+                shiftY = 1,
+                horizontalAlignment = OverlayHorizontalAlignment.CENTER,
+                verticalAnchor = OverlayVerticalAnchor.BELOW_STATUS_BAR,
+            ),
+        )
+        // In-status-bar vertical centering & END horizontal alignment
+        assertEquals(
+            1080 - 400 - 17 to (76 - 40) / 2,
+            TelemetryOverlayService.resolveOverlayPosition(
+                screenW = 1080,
+                screenH = 2340,
+                viewW = 400,
+                viewH = 40,
+                statusBarTopPx = 76,
+                edgeMarginPx = 17,
+                statusBarGapPx = 8,
+                baseX = 55,
+                baseY = 120,
+                shiftX = 0,
+                shiftY = 0,
+                horizontalAlignment = OverlayHorizontalAlignment.END,
+                verticalAnchor = OverlayVerticalAnchor.IN_STATUS_BAR,
+            ),
+        )
+        // TOP_EDGE pins flush to Y=0 above the status bar/cutout and combines with CENTER
+        assertEquals(
+            (1080 - 500) / 2 to 0,
+            TelemetryOverlayService.resolveOverlayPosition(
+                screenW = 1080,
+                screenH = 2340,
+                viewW = 500,
+                viewH = 20,
+                statusBarTopPx = 82,
+                edgeMarginPx = 17,
+                statusBarGapPx = 8,
+                baseX = 55,
+                baseY = 120,
+                shiftX = 0,
+                shiftY = 0,
+                horizontalAlignment = OverlayHorizontalAlignment.CENTER,
+                verticalAnchor = OverlayVerticalAnchor.TOP_EDGE,
+            ),
+        )
+        assertEquals(0.50f, OverlayConfig(textScale = 0.50f).sanitized().textScale, 0.0001f)
+        assertEquals(0.50f, OverlayConfig(textScale = 0.20f).sanitized().textScale, 0.0001f)
+        // START alignment snaps to edgeMarginPx
+        assertEquals(
+            17 to 84,
+            TelemetryOverlayService.resolveOverlayPosition(
+                screenW = 1080,
+                screenH = 2340,
+                viewW = 600,
+                viewH = 48,
+                statusBarTopPx = 76,
+                edgeMarginPx = 17,
+                statusBarGapPx = 8,
+                baseX = 55,
+                baseY = 80,
+                shiftX = 0,
+                shiftY = 0,
+                horizontalAlignment = OverlayHorizontalAlignment.START,
+                verticalAnchor = OverlayVerticalAnchor.BELOW_STATUS_BAR,
+            ),
+        )
+    }
+
+    @Test
+    fun singleLineBarAutoFitsOverflowingMetricsWithoutClipping() {
+        val view = FloatingOverlayView(app, { _, _ -> }, { _, _ -> }, {})
+        val allMetrics = OverlayMetric.entries.toSet()
+        val cfg = OverlayConfig(
+            overlayEnabled = true,
+            layoutStyle = OverlayLayoutStyle.SINGLE_LINE_BAR,
+            enabledOverlayMetrics = allMetrics,
+            textScale = 1.2f,
+        )
+        val snap = OverlayMetricsFormatter.samplePreviewSnapshot()
+        val chips = OverlayMetricsFormatter.formatChips(snap, allMetrics, snap.clusterPower)
+
+        // First measure unconstrained to know its natural full width.
+        view.bindWindowAccessors(
+            windowX = { 0 },
+            windowY = { 0 },
+            maxBounds = { 4000 to 2000 },
+            maxWidth = { 4000 },
+        )
+        view.render(chips, cfg)
+        val unconstrainedW = view.preferredWindowWidth
+
+        // Now force a narrower screen cap and verify Cryo-style auto-fit compacts padding & scale to fit.
+        val tightMaxW = (unconstrainedW * 0.78f).toInt().coerceAtLeast(100)
+        view.bindWindowAccessors(
+            windowX = { 0 },
+            windowY = { 0 },
+            maxBounds = { tightMaxW to 2000 },
+            maxWidth = { tightMaxW },
+        )
+        view.resetWidthHighWater()
+        view.render(chips, cfg.copy(textScale = 1.21f))
+        assertTrue(
+            "Expected auto-fitted width <= $tightMaxW, got ${view.preferredWindowWidth}",
+            view.preferredWindowWidth <= tightMaxW,
+        )
     }
 
     // -------------------------------------------------------------------------

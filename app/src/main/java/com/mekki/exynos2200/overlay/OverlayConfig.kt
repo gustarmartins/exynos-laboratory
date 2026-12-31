@@ -29,6 +29,20 @@ enum class OverlayNotificationStyle {
     LIVE_CHIP_PROMOTED,
 }
 
+enum class OverlayHorizontalAlignment {
+    MANUAL,
+    START,
+    CENTER,
+    END,
+}
+
+enum class OverlayVerticalAnchor {
+    MANUAL,
+    TOP_EDGE,
+    IN_STATUS_BAR,
+    BELOW_STATUS_BAR,
+}
+
 enum class LiveChipSize(val maxChars: Int) {
     COMPACT(14),
     STANDARD(26),
@@ -74,6 +88,8 @@ data class OverlayConfig(
     val portraitY: Int = DEFAULT_PORTRAIT_Y,
     val landscapeX: Int = DEFAULT_LANDSCAPE_X,
     val landscapeY: Int = DEFAULT_LANDSCAPE_Y,
+    val horizontalAlignment: OverlayHorizontalAlignment = OverlayHorizontalAlignment.MANUAL,
+    val verticalAnchor: OverlayVerticalAnchor = OverlayVerticalAnchor.MANUAL,
 ) {
     val isAnyMonitorActive: Boolean
         get() = overlayEnabled || notificationStyle != OverlayNotificationStyle.OFF
@@ -126,7 +142,7 @@ data class OverlayConfig(
 
         const val DEFAULT_BACKGROUND_ALPHA = 0.78f
         const val DEFAULT_TEXT_SCALE = 1.0f
-        const val MIN_TEXT_SCALE = 0.75f
+        const val MIN_TEXT_SCALE = 0.50f
         const val MAX_TEXT_SCALE = 1.5f
 
         const val DEFAULT_PORTRAIT_X = 24

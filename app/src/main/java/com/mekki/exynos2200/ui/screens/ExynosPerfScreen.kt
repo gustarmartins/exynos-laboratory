@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -192,6 +193,7 @@ import kotlin.math.roundToInt
 private enum class PerfTab(val labelRes: Int) {
     CLOCKS(R.string.tab_clocks),
     PRIORITY(R.string.tab_priority),
+    GOS(R.string.tab_gos),
     SYSTEM(R.string.tab_system),
 }
 
@@ -207,6 +209,7 @@ fun ExynosPerfScreen(
     var selectedTab by rememberSaveable { mutableStateOf(PerfTab.CLOCKS) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showOverlaySettings by rememberSaveable { mutableStateOf(false) }
+    var showEnergyMap by rememberSaveable { mutableStateOf(false) }
     var showSavePreset by rememberSaveable { mutableStateOf(false) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
     var guideArticle by rememberSaveable { mutableStateOf<String?>(null) }
@@ -227,6 +230,7 @@ fun ExynosPerfScreen(
     LaunchedEffect(openOverlaySettingsSignal) {
         if (openOverlaySettingsSignal > 0) {
             showSettings = false
+            showEnergyMap = false
             showOverlaySettings = true
         }
     }
@@ -246,10 +250,11 @@ fun ExynosPerfScreen(
             }
         }
     }
-    LaunchedEffect(selectedTab, ui.phase, ui.bootId, ui.module.active) {
+    LaunchedEffect(selectedTab, ui.phase, ui.bootId, ui.module.active, ui.samsung.isSamsung) {
         if (ui.phase == HydrationPhase.READY) {
             when (selectedTab) {
                 PerfTab.PRIORITY -> vm.refreshPriorityStates()
+                PerfTab.GOS -> vm.refreshGos()
                 PerfTab.SYSTEM -> vm.refreshDisplayState()
                 else -> Unit
             }
@@ -321,6 +326,8 @@ fun ExynosPerfScreen(
 
     if (showOverlaySettings) {
         OverlaySettingsScreen(onBack = { showOverlaySettings = false })
+    } else if (showEnergyMap) {
+        EnergyMapScreen(ui = ui, onBack = { showEnergyMap = false })
     } else Box(
         modifier = Modifier
             .fillMaxSize()
@@ -383,10 +390,21 @@ fun ExynosPerfScreen(
                             )
                         }
                         if (ui.phase == HydrationPhase.READY) {
+                            IconButton(
+                                onClick = { showEnergyMap = true },
+                                modifier = Modifier.size(40.dp).testTag("open-energy-map"),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Insights,
+                                    contentDescription = stringResource(R.string.cd_energy_map),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                             val colors = LocalExynosColors.current
                             IconButton(
                                 onClick = { live = !live },
-                                modifier = Modifier.testTag("polling-toggle"),
+                                modifier = Modifier.size(40.dp).testTag("polling-toggle"),
                             ) {
                                 Icon(
                                     if (live) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
@@ -394,17 +412,30 @@ fun ExynosPerfScreen(
                                         if (live) R.string.cd_pause_polling else R.string.cd_resume_polling,
                                     ),
                                     tint = if (live) colors.success else colors.warning,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
-                        IconButton(onClick = vm::refresh, enabled = !ui.loading) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh_hardware))
+                        IconButton(
+                            onClick = vm::refresh,
+                            enabled = !ui.loading,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.cd_refresh_hardware),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         IconButton(
                             onClick = { showSettings = true },
-                            modifier = Modifier.testTag("open-settings"),
+                            modifier = Modifier.size(40.dp).testTag("open-settings"),
                         ) {
-                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.cd_settings))
+                            Icon(
+                                Icons.Outlined.Settings,
+                                contentDescription = stringResource(R.string.cd_settings),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -666,10 +697,14 @@ private fun ReadyContent(
             onOpenSettings = onOpenSettings,
         )
 
+        val visibleTabs = remember(ui.samsung.isSamsung) {
+            if (ui.samsung.isSamsung) PerfTab.entries else PerfTab.entries.filter { it != PerfTab.GOS }
+        }
+        val activeTab = if (selectedTab in visibleTabs) selectedTab else PerfTab.CLOCKS
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth().testTag("section-tabs"),
         ) {
-            PerfTab.entries.forEachIndexed { index, tab ->
+            visibleTabs.forEachIndexed { index, tab ->
                 val tabLabel = when {
                     tab == PerfTab.PRIORITY && ui.priorityNeedsRecovery -> stringResource(R.string.tab_priority_alert)
                     tab == PerfTab.PRIORITY && ui.activePriorityCount > 0 ->
@@ -677,19 +712,28 @@ private fun ReadyContent(
                     else -> stringResource(tab.labelRes)
                 }
                 SegmentedButton(
-                    selected = selectedTab == tab,
+                    selected = activeTab == tab,
                     onClick = { onSelectTab(tab) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = PerfTab.entries.size),
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = visibleTabs.size),
                     icon = {},
                     modifier = Modifier.testTag("tab-${tab.name.lowercase(Locale.ROOT)}"),
-                    label = { Text(tabLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = {
+                        Text(
+                            text = tabLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                 )
             }
         }
 
-        when (selectedTab) {
+        when (activeTab) {
             PerfTab.CLOCKS -> ClocksTabContent(ui, vm, onOpenSettings)
             PerfTab.PRIORITY -> PriorityTabContent(ui, vm, onOpenSettings)
+            PerfTab.GOS -> GosTabContent(ui, vm)
             PerfTab.SYSTEM -> SystemTabContent(ui, vm, showDiagnostics, onToggleDiagnostics, onOpenSettings)
         }
     }
@@ -1880,7 +1924,7 @@ private fun PriorityLaneCard(
     var draftMax by remember(resource, lane.maxKhz, lane.ceilingsKhz) { mutableStateOf(defaultMax) }
     val feedback = ui.feedback[resource.controlKey]
     val syncing = resource.controlKey in ui.busyControls
-    val selectedKhz = perfRawFrequency(draftMax, 1)?.takeIf { it > 0L } ?: lane.maxKhz?.toLong()
+    val selectedKhz = perfRawFrequency(draftMax)?.takeIf { it > 0L } ?: lane.maxKhz?.toLong()
     val interactionStrings = rememberPriorityInteractionStrings()
     val interactionNotice = when (resource) {
         PriorityResource.CPU_UFC -> PriorityInteractionAnalyzer.forCpuPriority(selectedKhz, ui, interactionStrings)
@@ -3052,7 +3096,7 @@ private fun HyperCleanerTopButton(
     )
     IconButton(
         onClick = onClick,
-        modifier = Modifier.testTag("hyper-cleaner-button"),
+        modifier = Modifier.size(40.dp).testTag("hyper-cleaner-button"),
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (hasStale) {
