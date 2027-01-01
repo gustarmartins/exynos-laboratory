@@ -243,6 +243,9 @@ class MonitorBootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             PerfMonitorService.resumeIfEnabled(context)
         }
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            com.mekki.exynos2200.overlay.TelemetryOverlayController.syncWithConfig(context)
+        }
     }
 }
 

@@ -97,5 +97,25 @@ class SamsungHyperCleanerTest {
         assertEquals(44500L, snap.temperature("CPU"))
         assertEquals(39800L, snap.temperature("GPU"))
         assertTrue(!snap.mitigationActive)
+
+        // S23 Ultra: Thermal HAL SKIN (33.0°C) preferred over raw sysfs xo-therm (34.6°C)
+        val s23uRaw = """
+            EXYNOS_THERMAL_V1
+            boot|$boot
+            sensor|BATTERY|battery|32200
+            sensor|CPU|cpu-1-5|39400
+            sensor|GPU|gpuss-0|34300
+            sensor|SKIN|xo-therm|34636
+            sensors_end|4
+            status|0
+            hal|Temperature{mValue=34.5, mType=0, mName=AP, mStatus=0}
+            hal|Temperature{mValue=33.0, mType=3, mName=SKIN, mStatus=0}
+            end|$boot
+            EXYNOS_THERMAL_END
+        """.trimIndent()
+        val s23uSnap = HardwareThermalProbe.parse(s23uRaw)
+        assertNotNull(s23uSnap)
+        assertEquals(39400L, s23uSnap.temperature("CPU")) // CPU keeps sysfs die TMU over HAL AP
+        assertEquals(33000L, s23uSnap.temperature("SKIN")) // SKIN prefers authoritative HAL SKIN
     }
 }

@@ -229,14 +229,51 @@ data class PowerTelemetrySnapshot(
             ?: battery?.tempC?.toFloat()
 
     val skinTempC: Float?
-        get() = thermalZones.asSequence()
-            .filter { it.kind == ThermalZoneKind.SKIN }
-            .maxOfOrNull { it.tempC }
+        get() {
+            var bestPriority = Int.MAX_VALUE
+            var bestTemp: Float? = null
+            for (z in thermalZones) {
+                if (z.kind != ThermalZoneKind.SKIN) continue
+                val prio = skinZonePriority(z.name)
+                val temp = z.tempC
+                if (prio < bestPriority || (prio == bestPriority && (bestTemp == null || temp > bestTemp))) {
+                    bestPriority = prio
+                    bestTemp = temp
+                }
+            }
+            return bestTemp
+        }
+
+    companion object {
+        /**
+         * Ranks skin sensors so authoritative calibrated skin zones (HAL `SKIN` / `VIRTUAL-SKIN`,
+         * dedicated `skin*` / `shell_*`) always take precedence over raw board proxies (`xo-therm`,
+         * `quiet-therm`, `board-therm`, `sys-therm`) when both exist on the same device.
+         */
+        internal fun skinZonePriority(name: String): Int {
+            val n = name.trim().lowercase(Locale.ROOT)
+            return when {
+                n == "skin" || n == "virtual-skin" || n == "virtual_skin" -> 0
+                (n.startsWith("skin") || n.startsWith("virtual-skin") || n.startsWith("virtual_skin") ||
+                    n.startsWith("tskin") || n.startsWith("soc_skin") || n.startsWith("soc-skin") ||
+                    n.startsWith("surface_therm") || n.startsWith("surface-therm") ||
+                    n.startsWith("case_therm") || n.startsWith("case-therm")) &&
+                    !n.contains("hint") && !n.startsWith("sub") -> 1
+                n.startsWith("shell_") || n.startsWith("shell-") ||
+                    n.startsWith("back_temp") || n.startsWith("front_temp") -> 2
+                n.startsWith("quiet_therm") || n.startsWith("quiet-therm") ||
+                    n.startsWith("board_therm") || n.startsWith("board-therm") ||
+                    n.startsWith("sys_therm") || n.startsWith("sys-therm") -> 3
+                n.startsWith("xo_therm") || n.startsWith("xo-therm") -> 4
+                else -> 5
+            }
+        }
+    }
 }
 
 object PowerProbeParser {
     private val bootPattern = Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-    private const val MAX_FRAME_LINES = 128
+    private const val MAX_FRAME_LINES = 256
     private const val MAX_FRAME_BYTES = 32_768
 
     fun parse(raw: String): PowerTelemetrySnapshot? {

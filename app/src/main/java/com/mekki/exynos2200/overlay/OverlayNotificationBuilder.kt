@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.mekki.exynos2200.MainActivity
 import com.mekki.exynos2200.R
@@ -27,6 +28,10 @@ internal class NotificationThrottleGate {
         private set
     var lastPostMs: Long = Long.MIN_VALUE
         private set
+    var nextChipPageIndex: Int = 0
+        private set
+    var currentDisplayChipPageIndex: Int = 0
+        private set
 
     fun shouldPost(
         signature: String,
@@ -42,14 +47,25 @@ internal class NotificationThrottleGate {
         return true
     }
 
-    fun recordPosted(signature: String, nowMs: Long) {
+    fun recordPosted(signature: String, nowMs: Long, advanceChipPage: Boolean = false) {
         lastSignature = signature
         lastPostMs = nowMs
+        currentDisplayChipPageIndex = nextChipPageIndex
+        if (advanceChipPage) {
+            nextChipPageIndex = (nextChipPageIndex + 1) and 0x7FFFFFFF
+        }
+    }
+
+    fun resetChipPage() {
+        nextChipPageIndex = 0
+        currentDisplayChipPageIndex = 0
     }
 
     fun reset() {
         lastSignature = null
         lastPostMs = Long.MIN_VALUE
+        nextChipPageIndex = 0
+        currentDisplayChipPageIndex = 0
     }
 }
 
@@ -182,6 +198,7 @@ internal object OverlayNotificationBuilder {
         clusterAttribution: Map<String, ClusterPowerReading> = emptyMap(),
         paused: Boolean = false,
         overlayHidden: Boolean = false,
+        chipPageIndex: Int = 0,
     ): Pair<String, Notification> {
         ensureChannels(context)
         val channelId = channelFor(config.notificationStyle)
@@ -207,7 +224,12 @@ internal object OverlayNotificationBuilder {
             title = OverlayMetricsFormatter.formatNotificationTitle(snapshot, config, clusterAttribution)
             body = OverlayMetricsFormatter.formatNotificationBody(snapshot, config, clusterAttribution)
             shortText = if (promoted) {
-                OverlayMetricsFormatter.formatShortCriticalText(snapshot, config, clusterAttribution)
+                OverlayMetricsFormatter.formatShortCriticalText(
+                    snapshot = snapshot,
+                    config = config,
+                    clusterAttribution = clusterAttribution,
+                    pageIndex = chipPageIndex,
+                )
             } else {
                 null
             }
@@ -245,11 +267,19 @@ internal object OverlayNotificationBuilder {
         clusterAttribution: Map<String, ClusterPowerReading> = emptyMap(),
         paused: Boolean = false,
         overlayHidden: Boolean = false,
-        nowMs: Long = System.nanoTime() / 1_000_000L,
+        nowMs: Long = SystemClock.elapsedRealtime(),
         force: Boolean = false,
     ): Boolean {
         val channelId = channelFor(config.notificationStyle)
         ensureChannels(context)
+        val promotedActive = config.notificationStyle == OverlayNotificationStyle.LIVE_CHIP_PROMOTED && !paused
+        val pages = if (promotedActive) {
+            OverlayMetricsFormatter.formatChipPages(snapshot, config, clusterAttribution)
+        } else {
+            emptyList()
+        }
+        val multiPage = pages.size > 1
+        val pageIndex = if (multiPage) gate.nextChipPageIndex else 0
         val (signature, notification) = buildForSnapshot(
             context = context,
             snapshot = snapshot,
@@ -257,6 +287,7 @@ internal object OverlayNotificationBuilder {
             clusterAttribution = clusterAttribution,
             paused = paused,
             overlayHidden = overlayHidden,
+            chipPageIndex = pageIndex,
         )
         if (!gate.shouldPost(signature, nowMs, config.notificationMinIntervalMs, force = force)) {
             return false
@@ -264,7 +295,7 @@ internal object OverlayNotificationBuilder {
         if (!canPost(context, channelId)) return false
         return try {
             manager(context).notify(NOTIFICATION_ID, notification)
-            gate.recordPosted(signature, nowMs)
+            gate.recordPosted(signature, nowMs, advanceChipPage = multiPage)
             true
         } catch (_: SecurityException) {
             false

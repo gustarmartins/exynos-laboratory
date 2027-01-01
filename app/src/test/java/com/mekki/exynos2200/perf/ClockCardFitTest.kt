@@ -43,8 +43,8 @@ class ClockCardFitTest {
                 ===MOD===
                 INST=1
                 EN=1
-                VER=v1.0.29
-                CODE=122
+                VER=v1.0.30
+                CODE=123
                 ===COMMON===
                 BOOT=boot-1
                 MANUF=samsung

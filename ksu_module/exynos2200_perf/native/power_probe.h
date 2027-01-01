@@ -269,7 +269,7 @@ enum {
 
 enum {
     PP_MAX_POLICIES      = 8,
-    PP_MAX_THERMAL_ZONES = 32,
+    PP_MAX_THERMAL_ZONES = 64,
     PP_MAX_CORES         = 16,
     PP_NODE_PATH_MAX     = 512,
 };
@@ -1221,22 +1221,44 @@ static inline bool pp_valid_token(const char *s) {
     return len > 0 && len < 64;
 }
 
+static inline bool pp_starts_with_ci(const char *s, const char *prefix) {
+    if (!s || !prefix) return false;
+    while (*prefix) {
+        if (!*s) return false;
+        unsigned char a = (unsigned char)*s++;
+        unsigned char b = (unsigned char)*prefix++;
+        if (tolower(a) != tolower(b)) return false;
+    }
+    return true;
+}
+
 static inline enum pp_thermal_kind pp_classify_thermal_zone(const char *name) {
     if (!pp_valid_token(name)) return PP_THERM_NONE;
     if (!strcmp(name, "BIG") || !strcmp(name, "MID") || !strcmp(name, "LITTLE") ||
-        !strncmp(name, "cpu", 3) || !strncmp(name, "CPU", 3) || !strncmp(name, "cluster", 7)) {
+        pp_starts_with_ci(name, "cpu") || pp_starts_with_ci(name, "cluster")) {
         return PP_THERM_CPU;
     }
-    if (!strcmp(name, "G3D") || !strncmp(name, "gpu", 3) || !strncmp(name, "GPU", 3) ||
-        !strncmp(name, "gpuss", 5)) {
+    if (!strcmp(name, "G3D") || pp_starts_with_ci(name, "gpu") ||
+        pp_starts_with_ci(name, "gpuss") || pp_starts_with_ci(name, "kgsl")) {
         return PP_THERM_GPU;
     }
-    if (!strncmp(name, "battery", 7) || !strncmp(name, "BATTERY", 7)) {
+    if (pp_starts_with_ci(name, "battery")) {
         return PP_THERM_BATTERY;
     }
-    if (!strncmp(name, "skin", 4) || !strncmp(name, "SKIN", 4) ||
-        !strncmp(name, "quiet_therm", 11) || !strncmp(name, "xo_therm", 8) ||
-        !strncmp(name, "pa_therm", 8)) {
+    if (pp_starts_with_ci(name, "skin") ||
+        pp_starts_with_ci(name, "virtual-skin") || pp_starts_with_ci(name, "virtual_skin") ||
+        pp_starts_with_ci(name, "shell_front") || pp_starts_with_ci(name, "shell-front") ||
+        pp_starts_with_ci(name, "shell_back") || pp_starts_with_ci(name, "shell-back") ||
+        pp_starts_with_ci(name, "shell_frame") || pp_starts_with_ci(name, "shell-frame") ||
+        pp_starts_with_ci(name, "tskin") ||
+        pp_starts_with_ci(name, "soc_skin") || pp_starts_with_ci(name, "soc-skin") ||
+        pp_starts_with_ci(name, "surface_therm") || pp_starts_with_ci(name, "surface-therm") ||
+        pp_starts_with_ci(name, "case_therm") || pp_starts_with_ci(name, "case-therm") ||
+        pp_starts_with_ci(name, "back_temp") || pp_starts_with_ci(name, "front_temp") ||
+        pp_starts_with_ci(name, "quiet_therm") || pp_starts_with_ci(name, "quiet-therm") ||
+        pp_starts_with_ci(name, "board_therm") || pp_starts_with_ci(name, "board-therm") ||
+        pp_starts_with_ci(name, "sys_therm") || pp_starts_with_ci(name, "sys-therm") ||
+        pp_starts_with_ci(name, "xo_therm") || pp_starts_with_ci(name, "xo-therm")) {
         return PP_THERM_SKIN;
     }
     return PP_THERM_NONE;

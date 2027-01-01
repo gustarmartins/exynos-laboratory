@@ -65,7 +65,7 @@ import com.mekki.exynos2200.ui.theme.PollingInterval
 import com.mekki.exynos2200.ui.theme.ThemeController
 import com.mekki.exynos2200.ui.theme.ThemeMode
 
-private const val REPO_URL = "https://github.com/gustarmartins/exynos-2200-perflab"
+private const val REPO_URL = "https://github.com/gustarmartins/exynos-laboratory"
 private const val ISSUES_URL = "$REPO_URL/issues"
 
 private val THIRD_PARTY_NOTICES = listOf(

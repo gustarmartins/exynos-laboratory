@@ -13,6 +13,7 @@ object OverlayPreferences {
     private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
     private const val KEY_NOTIFICATION_STYLE = "notification_style"
     private const val KEY_LAYOUT_STYLE = "layout_style"
+    private const val KEY_LABEL_STYLE = "overlay_label_style"
     private const val KEY_OVERLAY_METRICS = "enabled_overlay_metrics"
     private const val KEY_NOTIFICATION_METRICS = "enabled_notification_metrics"
     private const val KEY_CHIP_METRICS = "enabled_chip_metrics"
@@ -149,6 +150,7 @@ object OverlayPreferences {
             overlayEnabled = prefs.getBoolean(KEY_OVERLAY_ENABLED, d.overlayEnabled),
             notificationStyle = parseEnum(prefs.getString(KEY_NOTIFICATION_STYLE, null), d.notificationStyle),
             layoutStyle = parseEnum(prefs.getString(KEY_LAYOUT_STYLE, null), d.layoutStyle),
+            labelStyle = parseEnum(prefs.getString(KEY_LABEL_STYLE, null), d.labelStyle),
             enabledOverlayMetrics = readMetricSet(prefs, KEY_OVERLAY_METRICS, d.enabledOverlayMetrics),
             enabledNotificationMetrics = readMetricSet(prefs, KEY_NOTIFICATION_METRICS, d.enabledNotificationMetrics),
             enabledChipMetrics = readMetricSet(prefs, KEY_CHIP_METRICS, d.enabledChipMetrics),
@@ -182,6 +184,7 @@ object OverlayPreferences {
             putBoolean(KEY_OVERLAY_ENABLED, config.overlayEnabled)
             putString(KEY_NOTIFICATION_STYLE, config.notificationStyle.name)
             putString(KEY_LAYOUT_STYLE, config.layoutStyle.name)
+            putString(KEY_LABEL_STYLE, config.labelStyle.name)
             putString(KEY_OVERLAY_METRICS, encodeMetricSet(config.enabledOverlayMetrics))
             putString(KEY_NOTIFICATION_METRICS, encodeMetricSet(config.enabledNotificationMetrics))
             putString(KEY_CHIP_METRICS, encodeMetricSet(config.enabledChipMetrics))

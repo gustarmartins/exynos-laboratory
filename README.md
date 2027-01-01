@@ -1,12 +1,13 @@
 <div align="center">
 
-<img src="docs/assets/app-icon.png" alt="Tweak Your Exynos — Exynos Laboratory icon" width="112" height="112" />
+<img src="docs/assets/app-icon.png" alt="Tweak Your Exynos Exynos Laboratory icon" width="112" height="112" />
 
 # Tweak Your Exynos
 
 ### Exynos Laboratory
 
 **A root app for CPU, GPU, Samsung HyPer, refresh rate and thermal controls on Samsung Galaxy phones with the Exynos 2200.**
+Take ownership back of your device and use it to its maximum.
 
 [![Android](https://img.shields.io/badge/Android-12%E2%80%9316%20(API%2031%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](#install)
 [![UI](https://img.shields.io/badge/UI-Material%203%20Compose-4DE8F0?style=flat-square&logo=jetpackcompose&logoColor=0B1017)](#previews)
@@ -17,7 +18,8 @@
 </div>
 
 > [!NOTE]
-> This is an independent project and shall also work with other devices; i.e Snapdragon (S23 Ultra). Despite its name, it is not an official OEM tool and comes without warranty.
+> This is an independent project not affiliated to Samsung;
+> Despite its main target of Exynos chipsets, it was tested and proven working on Snapdragon (S23 Ultra).
 
 ---
 
@@ -52,14 +54,21 @@
 
 | Layer | What it gives you |
 | :--- | :--- |
-| **SDHMS Device Health** | Non-destructive LSPosed hooks for `com.sec.android.sdhms` — thermal delta offset and cap-release switches without modifying SDHMS app data. |
-| **Samsung HyPer Priority Lanes** | Managed priority leases for CPU UFC, Xclipse 920 GPU, and LITTLE headroom via the bundled companion worker with boot-fenced recovery. |
-| **Clocks, Governors & Display** | Per-cluster CPU (`policy0` / `policy4` / `policy7`) and GPU frequency ceilings, governor control, 4 live-calibrated S23 FE presets (**Light**, **Daily**, **Gaming**, **Maximum**) plus Snapdragon presets, and refresh-rate locking inside a clean Material 3 Jetpack Compose UI. |
+| **SDHMS Device Health** | Hooks for `com.sec.android.sdhms` to shift thermal delta offset beyond Thermal Guardian -2/+2C and CPU/GPU/brightness/LTE,NR cap-release switches. |
+| **Samsung HyPer Priority Lanes** | Managed priority leases for CPU UFC, Xclipse 920 GPU, and LITTLE headroom; your clock priorities are now respected natively by HyPer. No more throttling! |
+| **Clocks, Governors & Display** | Per-cluster CPU (`policy0` / `policy4` / `policy7`) and GPU frequency ceilings, governor control and 4 live-calibrated S23 FE presets (**Light**, **Daily**, **Gaming**, **Maximum**) inside a clean Material 3 Jetpack Compose UI. |
 | **Energy Map & A/B Comparator** | Live kernel EMS energy tables for LITTLE, MID, BIG, and DSU with interactive A/B clock-pair comparison showing rail voltage knees, peak ceilings, and efficiency drop-offs. |
 | **Native C11 Low-Overhead Telemetry** | Standalone ARM64 C11 root probe using retained sysfs file descriptors (`pread`) with selective section bitmasks — real-time battery wattage (`avminfo` parity), S2MPS25/26 PMIC per-cluster/GPU rails, clocks, TMU thermals, and per-core load. |
 | **Floating Overlay & Live Chip** | Strictly opt-in software-layer HUD (pass-through by default, top-bezel transparent strip, center/edge snap, 60–150% text scale, screen-off pause) plus ongoing & Android 16 / One UI 8+ status-bar Live Chip with Compact / Standard / Marquee widths. |
 
 ---
+
+## Presets
+
+I tested on my personal S23 FE (Exynos 2200) under several weather conditions / workloads. It is not the final truth and does not mean it will work for you, although I can guarantee it shall provide you a very different experience than stock, meaning more performance and less heat can be expected by using the set 'n forget presets!
+
+---
+
 
 ## Install
 
@@ -72,7 +81,7 @@
 ## Safety
 
 > [!WARNING]
-> Thermal bypass turns off heat protection, and it is dangerous without a cool envinroment / proper cooling devices. It is off by default, asks first and does not come back after a full reboot.
+> Thermal bypass turns off heat protection, and it is dangerous without a cool environment / proper cooling devices. It is off by default, asks first and does not come back after a full reboot.
 > Some presets for the S23 FE may use it.
 >
 > Make sure to grant unrestricted battery access to the app and allow notifications when using the bypass. That way you shall be warned about temperature crossing critical thresholds.
@@ -104,4 +113,4 @@ For your release, create `keystore.properties` with `storeFile`, `storePassword`
 
 - **@pedrada13** for testing it with me on his S23 FE!
 - **OneLab** project for inspiring me to build its features for Exynos!
-- **rva...** for the cool stuff. xP
+- **rva** tool for the biggest wins and cool stuff found xP

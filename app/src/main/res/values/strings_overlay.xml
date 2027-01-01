@@ -20,6 +20,7 @@
     <string name="overlay_preview_empty">Select at least one metric to display.</string>
     <string name="overlay_preview_notification_header">Notification preview</string>
     <string name="overlay_preview_live_chip_label">Status-bar chip: %1$s</string>
+    <string name="overlay_preview_live_chip_cycle_label">Status-bar chip (cycles %1$s): %2$s</string>
 
     <!-- Permissions -->
     <string name="overlay_perm_draw_title">Overlay permission required</string>
@@ -50,6 +51,11 @@
     <string name="overlay_layout_single_line_bar">Single-line bar</string>
     <string name="overlay_layout_multi_row_hud">Multi-row HUD</string>
     <string name="overlay_layout_metric_grid">Metric grid</string>
+    <string name="overlay_label_style_label">Label style</string>
+    <string name="overlay_label_style_full">Full</string>
+    <string name="overlay_label_style_short">Short</string>
+    <string name="overlay_label_style_minimal">Minimal</string>
+    <string name="overlay_label_style_hint">Full uses LIT, CPU and TEMP prefixes. Short switches to compact single-letter tags (L, M, P, C, B) and hides repeated prefixes. Minimal tightens spacing and trims extra decimals so larger text fits on one line.</string>
 
     <string name="overlay_metric_group_power">Power</string>
     <string name="overlay_metric_group_clocks">Clocks &amp; load</string>
@@ -65,6 +71,10 @@
     <string name="overlay_metric_cpu_freqs">CPU freqs</string>
     <string name="overlay_metric_gpu_freq">GPU freq</string>
     <string name="overlay_metric_cpu_usage">CPU load %</string>
+    <string name="overlay_metric_temp_cpu">CPU °C</string>
+    <string name="overlay_metric_temp_gpu">GPU °C</string>
+    <string name="overlay_metric_temp_battery">Battery °C</string>
+    <string name="overlay_metric_temp_skin">Skin °C</string>
     <string name="overlay_metric_temps_cpu_gpu">CPU &amp; GPU °C</string>
     <string name="overlay_metric_temp_battery_skin">Battery &amp; Skin °C</string>
 
@@ -73,11 +83,11 @@
     <!-- Status-bar Live Chip -->
     <string name="overlay_chip_group_title">Status-bar live chip</string>
     <string name="overlay_chip_group_summary">%1$s · %2$d metrics</string>
-    <string name="overlay_chip_size_label">Chip width</string>
-    <string name="overlay_chip_size_compact">Compact (≤14)</string>
-    <string name="overlay_chip_size_standard">Standard (≤26)</string>
-    <string name="overlay_chip_size_marquee">Marquee (≤48)</string>
-    <string name="overlay_chip_size_hint">One UI 8+ status-bar Live Chips automatically marquee longer text, so Standard or Marquee lets you fit watts, cluster rails, clocks and temps together.</string>
+    <string name="overlay_chip_size_label">Chip mode</string>
+    <string name="overlay_chip_size_compact">Compact (static)</string>
+    <string name="overlay_chip_size_standard">Cycle (paired)</string>
+    <string name="overlay_chip_size_marquee">Marquee (ticker)</string>
+    <string name="overlay_chip_size_hint">One UI 8+ limits status-bar Live Chips to ~62 dp (~10 chars) and disables native marquee on live updates. Cycle and Marquee automatically rotate through your selected metrics on each notification interval so nothing stays clipped.</string>
     <string name="overlay_chip_metrics_label">Shown in status-bar live chip</string>
 
     <!-- Notification Metrics & Cadence -->

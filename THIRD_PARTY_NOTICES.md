@@ -1,6 +1,6 @@
 # Third-Party Notices & Acknowledgments
 
-`exynos-2200-perflab` (`tweak-exynos2200`) is licensed under the MIT License (see [LICENSE](LICENSE)) and builds on the following open-source libraries, platform frameworks, and Android development tooling:
+**Exynos Laboratory** (`exynos-laboratory`) is licensed under the MIT License (see [LICENSE](LICENSE)) and builds on the following open-source libraries, platform frameworks, and Android development tooling:
 
 ## Runtime Libraries
 

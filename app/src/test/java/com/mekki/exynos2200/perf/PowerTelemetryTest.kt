@@ -273,6 +273,20 @@ class PowerTelemetryTest {
         assertEquals(37.5f, snap.cpuTotalBusyPercent)
         assertEquals(mapOf(0 to 50.0f, 1 to 25.0f, 7 to 99.5f), snap.coreBusyPercent)
 
+        // Skin priority: calibrated SKIN / VIRTUAL-SKIN > shell_* > quiet-therm > xo-therm
+        val multiSkin = snap.copy(
+            thermalZones = listOf(
+                ThermalZoneReading(ThermalZoneKind.SKIN, "xo-therm", 41_200),
+                ThermalZoneReading(ThermalZoneKind.SKIN, "quiet-therm", 37_500),
+                ThermalZoneReading(ThermalZoneKind.SKIN, "shell_back", 35_400),
+            ),
+        )
+        assertEquals(35.4f, multiSkin.skinTempC)
+        val withPrimarySkin = multiSkin.copy(
+            thermalZones = multiSkin.thermalZones + ThermalZoneReading(ThermalZoneKind.SKIN, "VIRTUAL-SKIN", 34.1f.let { (it * 1000).toInt() }),
+        )
+        assertEquals(34.1f, withPrimarySkin.skinTempC)
+
         // First tick with -1 / empty cores and partial GPU reading does not fabricate zeroes
         val firstTick = assertNotNull(
             PowerProbeParser.parse(

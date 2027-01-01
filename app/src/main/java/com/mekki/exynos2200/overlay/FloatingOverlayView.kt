@@ -50,6 +50,7 @@ internal class FloatingOverlayView(
 
     private data class StructuralKey(
         val layoutStyle: OverlayLayoutStyle,
+        val labelStyle: OverlayLabelStyle,
         val surfaceTheme: OverlaySurfaceTheme,
         val textColorMode: OverlayTextColorMode,
         val backgroundAlphaBucket: Int,
@@ -63,6 +64,7 @@ internal class FloatingOverlayView(
 
     private data class SizeKey(
         val layoutStyle: OverlayLayoutStyle,
+        val labelStyle: OverlayLabelStyle,
         val textScaleBucket: Int,
         val surfaceTheme: OverlaySurfaceTheme,
         val verticalAnchor: OverlayVerticalAnchor,
@@ -198,8 +200,11 @@ internal class FloatingOverlayView(
                     contentW += if (divider) baseDividerWidthPx + gap * 2 else gap
                 }
                 val s = slots[i]
-                contentW += kotlin.math.ceil(Layout.getDesiredWidth(s.labelView.text ?: "", labelPaint).toDouble()).toInt()
-                contentW += labelGap
+                val labelText = s.labelView.text
+                if (s.labelView.visibility != View.GONE && !labelText.isNullOrEmpty()) {
+                    contentW += kotlin.math.ceil(Layout.getDesiredWidth(labelText, labelPaint).toDouble()).toInt()
+                    contentW += labelGap
+                }
                 contentW += kotlin.math.ceil(Layout.getDesiredWidth(s.valueView.text ?: "", valuePaint).toDouble()).toInt()
             }
             return HorizontalFit(mode, factor, padH, gap, labelGap, contentW)
@@ -347,6 +352,7 @@ internal class FloatingOverlayView(
         val textScaleBucket = (config.textScale * 100f).roundToInt()
         val nextKey = StructuralKey(
             layoutStyle = config.layoutStyle,
+            labelStyle = config.labelStyle,
             surfaceTheme = config.surfaceTheme,
             textColorMode = config.textColorMode,
             backgroundAlphaBucket = (config.backgroundAlpha * 100f).roundToInt(),
@@ -359,6 +365,7 @@ internal class FloatingOverlayView(
         )
         val nextSizeKey = SizeKey(
             layoutStyle = config.layoutStyle,
+            labelStyle = config.labelStyle,
             textScaleBucket = textScaleBucket,
             surfaceTheme = config.surfaceTheme,
             verticalAnchor = config.verticalAnchor,
@@ -381,12 +388,18 @@ internal class FloatingOverlayView(
 
         val palette = resolvePalette(config, nightMode)
         val count = minOf(slots.size, displayChips.size)
+        val anyLabelVisible = displayChips.any { it.label.isNotEmpty() }
         var textChanged = false
         for (i in 0 until count) {
             val slot = slots[i]
             val chip = displayChips[i]
             if (slot.lastLabel != chip.label) {
                 slot.labelView.text = chip.label
+                slot.labelView.visibility = when {
+                    chip.label.isNotEmpty() -> View.VISIBLE
+                    config.layoutStyle == OverlayLayoutStyle.MULTI_ROW_HUD && anyLabelVisible -> View.INVISIBLE
+                    else -> View.GONE
+                }
                 slot.lastLabel = chip.label
                 textMutationCount++
                 textChanged = true
@@ -516,8 +529,20 @@ internal class FloatingOverlayView(
     ) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER
-        val gapPx = dpToPx(if (divider) 7f else 8f).roundToInt()
-        val labelGapPx = dpToPx(3f).roundToInt()
+        val gapPx = dpToPx(
+            when (config.labelStyle) {
+                OverlayLabelStyle.MINIMAL -> if (divider) 4f else 5f
+                OverlayLabelStyle.SHORT -> if (divider) 5.5f else 6.5f
+                OverlayLabelStyle.FULL -> if (divider) 7f else 8f
+            },
+        ).roundToInt()
+        val labelGapPx = dpToPx(
+            when (config.labelStyle) {
+                OverlayLabelStyle.MINIMAL -> 0.5f
+                OverlayLabelStyle.SHORT -> 2f
+                OverlayLabelStyle.FULL -> 3f
+            },
+        ).roundToInt()
         val dividerWPx = dpToPx(1f).roundToInt().coerceAtLeast(1)
         baseGapPx = gapPx
         baseLabelGapPx = labelGapPx

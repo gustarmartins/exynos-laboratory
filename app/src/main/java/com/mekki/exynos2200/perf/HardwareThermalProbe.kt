@@ -37,11 +37,13 @@ object HardwareThermalProbe {
             if hal=${'$'}(timeout 2 dumpsys thermalservice 2>/dev/null); then
                 printf '%s\n' "${'$'}hal" | awk '
                     /^Thermal Status: [0-6]${'$'}/ { print "status|" ${'$'}3 }
+                    /^Cached temperatures:/ { section="cached"; next }
                     /^Current temperatures from HAL:/ { section="temp"; next }
                     /^Current cooling devices from HAL:/ { section="cdev"; next }
                     /^Current cooling devices/ { section="cdev"; next }
                     /^[A-Z][A-Za-z ]+:/ && section != "" { section="" }
                     section=="temp" && /Temperature\{/ { print "hal|" ${'$'}0 }
+                    section=="cached" && /Temperature\{/ { print "hal_cached|" ${'$'}0 }
                     section=="cdev" && /CoolingDevice\{/ { print "halcdev|" ${'$'}0 }
                 '
             fi
@@ -70,10 +72,10 @@ object HardwareThermalProbe {
                 IFS= read -r name < "${'$'}z/type" 2>/dev/null || continue
                 case "${'$'}name" in ''|*[!A-Za-z0-9_.-]*) continue ;; esac
                 case "${'$'}name" in
-                    BIG|MID|LITTLE|cpu*|CPU*|cluster*) kind=CPU ;;
-                    G3D|gpu*|GPU*|gpuss*) kind=GPU ;;
+                    BIG|MID|LITTLE|cpu*|CPU*|cluster*|CLUSTER*) kind=CPU ;;
+                    G3D|gpu*|GPU*|gpuss*|GPUSS*|kgsl*|KGSL*) kind=GPU ;;
                     battery*|BATTERY*) kind=BATTERY ;;
-                    skin*|SKIN*|quiet_therm*|xo_therm*|pa_therm*) kind=SKIN ;;
+                    skin*|SKIN*|virtual-skin*|virtual_skin*|VIRTUAL-SKIN*|VIRTUAL_SKIN*|shell_front*|shell-front*|shell_back*|shell-back*|shell_frame*|shell-frame*|tskin*|TSKIN*|soc_skin*|soc-skin*|surface_therm*|surface-therm*|case_therm*|case-therm*|back_temp*|front_temp*|quiet_therm*|quiet-therm*|board_therm*|board-therm*|sys_therm*|sys-therm*|xo_therm*|xo-therm*) kind=SKIN ;;
                     *) continue ;;
                 esac
                 IFS= read -r value < "${'$'}z/temp" 2>/dev/null || continue
@@ -111,6 +113,7 @@ object HardwareThermalProbe {
         }
         val temperatures = mutableListOf<HardwareTemperature>()
         val hal = mutableListOf<HardwareTemperature>()
+        val halCached = mutableListOf<HardwareTemperature>()
         val halCdevs = mutableListOf<HalCoolingDevice>()
         var count: Int? = null
         var status: Int? = null
@@ -137,7 +140,7 @@ object HardwareThermalProbe {
                     if (count == null || status != null || parts.size != 2) return null
                     status = parts[1].toIntOrNull()?.takeIf { it in 0..6 } ?: return null
                 }
-                "hal" -> {
+                "hal", "hal_cached" -> {
                     if (count == null) return null
                     val match = halTemperature.find(row) ?: continue
                     val kind = when (match.groupValues[2]) {
@@ -146,7 +149,8 @@ object HardwareThermalProbe {
                     val degrees = match.groupValues[1].toDoubleOrNull()?.takeIf { it.isFinite() && it in -50.0..200.0 }
                         ?: continue
                     if (kind == "SKIN") skinSeverity = maxOf(skinSeverity ?: 0, match.groupValues[4].toInt())
-                    hal += HardwareTemperature(kind, match.groupValues[3].take(96), (degrees * 1000).toLong())
+                    val reading = HardwareTemperature(kind, match.groupValues[3].trim().take(96), (degrees * 1000).toLong())
+                    if (parts.first() == "hal") hal += reading else halCached += reading
                 }
                 "halcdev" -> {
                     if (count == null) return null
@@ -160,12 +164,45 @@ object HardwareThermalProbe {
             }
         }
         if (count == null) return null
+        val effectiveHal = hal.ifEmpty { halCached }
+        val halSkin = selectPreferredSkin(effectiveHal.filter { it.kind == "SKIN" })
+        if (halSkin != null) {
+            // Android Thermal HAL TYPE_SKIN is the OEM's authoritative calibrated skin estimate
+            // (e.g., Samsung SKIN on S23 FE/S23U, Pixel VIRTUAL-SKIN, Xiaomi shell_back), so prefer
+            // it over raw sysfs board proxies like xo-therm when available.
+            temperatures.removeAll { it.kind == "SKIN" }
+            temperatures += halSkin
+        } else {
+            val sysfsSkin = selectPreferredSkin(temperatures.filter { it.kind == "SKIN" })
+            if (sysfsSkin != null) {
+                temperatures.removeAll { it.kind == "SKIN" }
+                temperatures += sysfsSkin
+            }
+        }
         kinds.forEach { kind ->
-            if (temperatures.none { it.kind == kind }) {
-                temperatures += hal.filter { it.kind == kind }.distinct()
+            if (kind != "SKIN" && temperatures.none { it.kind == kind }) {
+                temperatures += effectiveHal.filter { it.kind == kind }.distinct()
             }
         }
         return HardwareThermalSnapshot(boot, temperatures, status, halCdevs.distinct(), skinSeverity, installDelay)
+    }
+
+    private fun selectPreferredSkin(candidates: List<HardwareTemperature>): HardwareTemperature? {
+        if (candidates.isEmpty()) return null
+        val valid = candidates.filter { it.milliC in -30_000L..120_000L }
+        if (valid.isEmpty()) return null
+        val nonZero = valid.filterNot { it.milliC == 0L }
+        val pool = nonZero.ifEmpty { valid }
+        var bestPriority = Int.MAX_VALUE
+        var best: HardwareTemperature? = null
+        for (entry in pool) {
+            val prio = PowerTelemetrySnapshot.skinZonePriority(entry.name)
+            if (prio < bestPriority || (prio == bestPriority && (best == null || entry.milliC > best.milliC))) {
+                bestPriority = prio
+                best = entry
+            }
+        }
+        return best
     }
 }
 

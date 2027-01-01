@@ -39,8 +39,8 @@ android {
         applicationId = "com.mekki.exynos2200"
         minSdk = 31
         targetSdk = 37
-        versionCode = 48
-        versionName = "1.1.0"
+        versionCode = 49
+        versionName = "1.1.1"
         if (withGuide) versionNameSuffix = "-guide"
         buildConfigField("int", "MODULE_VERSION_CODE", bundledModule.getProperty("versionCode"))
         buildConfigField("String", "MODULE_VERSION", "\"${bundledModule.getProperty("version")}\"")

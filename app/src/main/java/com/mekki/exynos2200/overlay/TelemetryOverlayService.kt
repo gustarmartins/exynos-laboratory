@@ -29,6 +29,7 @@ import com.mekki.exynos2200.perf.PerfCluster
 import com.mekki.exynos2200.perf.PowerTelemetrySnapshot
 import com.mekki.exynos2200.perf.SharedPowerTelemetry
 import com.mekki.exynos2200.perf.ThermalZoneKind
+import com.mekki.exynos2200.perf.ThermalZoneReading
 import com.mekki.exynos2200.root.LibsuRootRunner
 import com.mekki.exynos2200.root.ShellLane
 import kotlinx.coroutines.CancellationException
@@ -217,6 +218,23 @@ open class TelemetryOverlayService : Service() {
     private var lastDensityDpi: Int = 0
     private var lastIsLandscape: Boolean = false
     private var lastChannelId: String? = null
+    private var lastNotifConfigKey: NotifConfigKey? = null
+
+    private data class NotifConfigKey(
+        val style: OverlayNotificationStyle,
+        val liveChipSize: LiveChipSize,
+        val chipMetrics: Set<OverlayMetric>,
+        val notificationMetrics: Set<OverlayMetric>,
+        val minIntervalMs: Int,
+    )
+
+    private fun notifConfigKey(config: OverlayConfig) = NotifConfigKey(
+        style = config.notificationStyle,
+        liveChipSize = config.liveChipSize,
+        chipMetrics = config.enabledChipMetrics,
+        notificationMetrics = config.enabledNotificationMetrics,
+        minIntervalMs = config.notificationMinIntervalMs,
+    )
 
     // OLED pixel-shift state (1-2px cyclic offset every 60s when opt-in enabled)
     private var pixelShiftIndex = 0
@@ -229,6 +247,15 @@ open class TelemetryOverlayService : Service() {
     private var emsModel: EmsEnergyModel? = null
     @Volatile
     private var cachedClusters: List<PerfCluster> = defaultExynos2200Clusters()
+
+    // Cached Thermal HAL SKIN reading (Samsung Exynos 2200 exposes SKIN via Thermal HAL, not sysfs)
+    @Volatile
+    private var cachedHalSkinReading: ThermalZoneReading? = null
+    @Volatile
+    private var cachedHalSkinUpdatedMs: Long = 0L
+    @Volatile
+    private var lastHalSkinAttemptMs: Long = 0L
+    private var halSkinRefreshJob: Job? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -309,7 +336,7 @@ open class TelemetryOverlayService : Service() {
         }
 
         refreshDisplayUsable(config)
-        applyConfigToUiAndNotification(config, forceNotification = true)
+        applyConfigToUiAndNotification(config, forceNotification = action != ACTION_NUDGE)
         ensurePollingLoop()
         return START_STICKY
     }
@@ -337,7 +364,12 @@ open class TelemetryOverlayService : Service() {
             updateOverlayPositionFromConfig(config)
             lastSnapshot?.let { snap ->
                 overlayView?.render(
-                    OverlayMetricsFormatter.formatChips(snap, config.enabledOverlayMetrics, snap.clusterPower),
+                    OverlayMetricsFormatter.formatChips(
+                        snap,
+                        config.enabledOverlayMetrics,
+                        snap.clusterPower,
+                        config.labelStyle,
+                    ),
                     config,
                 )
             }
@@ -350,6 +382,7 @@ open class TelemetryOverlayService : Service() {
         detachOverlay()
         pollingJob?.cancel()
         pollingJob = null
+        clearHalSkinCache()
         configObserverJob?.cancel()
         configObserverJob = null
         unlockRecheckJob?.cancel()
@@ -378,6 +411,7 @@ open class TelemetryOverlayService : Service() {
                 clusterAttribution = snap.clusterPower,
                 paused = userPaused.value,
                 overlayHidden = overlayHiddenByUser.value,
+                chipPageIndex = notificationGate.currentDisplayChipPageIndex,
             ).second
         } else {
             OverlayNotificationBuilder.buildAnchor(
@@ -408,6 +442,7 @@ open class TelemetryOverlayService : Service() {
         SharedPowerTelemetry.setServiceActive(false)
         pollingJob?.cancel()
         pollingJob = null
+        clearHalSkinCache()
         detachOverlay()
         notificationGate.reset()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -422,12 +457,24 @@ open class TelemetryOverlayService : Service() {
         refreshDisplayUsable(config)
         val desiredChannel = OverlayNotificationBuilder.channelFor(config.notificationStyle)
         val channelChanged = lastChannelId != null && lastChannelId != desiredChannel
+        val nextNotifKey = notifConfigKey(config)
+        val notifConfigChanged = lastNotifConfigKey != null && lastNotifConfigKey != nextNotifKey
+        lastNotifConfigKey = nextNotifKey
         if (channelChanged) {
             // Re-promote on the new notification channel (quiet <-> Android 16 live chip)
             notificationGate.reset()
             promoteForegroundImmediate(config)
+        } else if (notifConfigChanged) {
+            notificationGate.resetChipPage()
         }
-        applyConfigToUiAndNotification(config, forceNotification = channelChanged)
+        if (config.needsSkinThermalHal) {
+            if (cachedHalSkinUpdatedMs == 0L && displayUsable.value && !userPaused.value) {
+                maybeScheduleHalSkinRefresh(SystemClock.elapsedRealtime())
+            }
+        } else {
+            clearHalSkinCache()
+        }
+        applyConfigToUiAndNotification(config, forceNotification = channelChanged || notifConfigChanged)
         ensurePollingLoop()
     }
 
@@ -446,6 +493,7 @@ open class TelemetryOverlayService : Service() {
                     snap,
                     config.enabledOverlayMetrics,
                     snap.clusterPower,
+                    config.labelStyle,
                 )
                 overlayView?.render(chips, config)
             }
@@ -463,6 +511,7 @@ open class TelemetryOverlayService : Service() {
                 clusterAttribution = snap.clusterPower,
                 paused = userPaused.value,
                 overlayHidden = overlayHiddenByUser.value,
+                nowMs = SystemClock.elapsedRealtime(),
                 force = forceNotification,
             )
         } else if (forceNotification) {
@@ -486,6 +535,7 @@ open class TelemetryOverlayService : Service() {
                     // Hard screen-off / lockscreen / user pause: close native root child immediately!
                     SharedPowerTelemetry.setServiceActive(false)
                     powerStream.closeStream()
+                    clearHalSkinCache()
                     cpuBackoff.reset()
                     lastCompletedTickWallMs = 0L
                     combine(displayUsable, userPaused) { usable, paused -> usable && !paused }
@@ -557,10 +607,21 @@ open class TelemetryOverlayService : Service() {
                 )
 
                 if (rawSnap != null) {
-                    val attributed = if (config.needsEmsAttribution && rawSnap.rails?.midPrimeUw != null) {
+                    val attributedBase = if (config.needsEmsAttribution && rawSnap.rails?.midPrimeUw != null) {
                         attributeMidPrime(rawSnap)
                     } else {
                         rawSnap
+                    }
+                    val attributed = if (config.needsSkinThermalHal) {
+                        maybeScheduleHalSkinRefresh(probeEndMs)
+                        injectHalSkinIfMissing(
+                            snapshot = attributedBase,
+                            halSkin = cachedHalSkinReading,
+                            updatedMs = cachedHalSkinUpdatedMs,
+                            nowMs = probeEndMs,
+                        )
+                    } else {
+                        attributedBase
                     }
                     lastSnapshot = attributed
                     SharedPowerTelemetry.publish(attributed, fromService = true)
@@ -571,6 +632,7 @@ open class TelemetryOverlayService : Service() {
                             attributed,
                             freshConfig.enabledOverlayMetrics,
                             attributed.clusterPower,
+                            freshConfig.labelStyle,
                         )
                         overlayView?.render(chips, freshConfig)
                         maybeApplyOledPixelShift(freshConfig)
@@ -634,6 +696,32 @@ open class TelemetryOverlayService : Service() {
             "policy7" to parseOppList(sections["OPP_policy7"]),
         )
         cachedClusters = defaultExynos2200Clusters(oppMap)
+    }
+
+    private fun clearHalSkinCache() {
+        halSkinRefreshJob?.cancel()
+        halSkinRefreshJob = null
+        cachedHalSkinReading = null
+        cachedHalSkinUpdatedMs = 0L
+        lastHalSkinAttemptMs = 0L
+    }
+
+    private fun maybeScheduleHalSkinRefresh(nowMs: Long) {
+        if (halSkinRefreshJob?.isActive == true) return
+        if (lastHalSkinAttemptMs > 0L && nowMs - lastHalSkinAttemptMs < HAL_SKIN_POLL_INTERVAL_MS) return
+        lastHalSkinAttemptMs = nowMs
+        halSkinRefreshJob = serviceScope.launch(Dispatchers.IO) {
+            val res = runCatching {
+                LibsuRootRunner.run(ShellLane.TELEMETRY, "timeout 2 dumpsys thermalservice 2>/dev/null")
+            }.getOrNull()
+            if (res != null && res.isSuccess && res.stdout.isNotBlank()) {
+                val parsed = parseHalSkinTemperature(res.stdout)
+                if (parsed != null) {
+                    cachedHalSkinReading = parsed
+                    cachedHalSkinUpdatedMs = SystemClock.elapsedRealtime()
+                }
+            }
+        }
     }
 
     private fun attributeMidPrime(snapshot: PowerTelemetrySnapshot): PowerTelemetrySnapshot {
@@ -708,7 +796,12 @@ open class TelemetryOverlayService : Service() {
                 onPreferredWidthChanged = { widthPx -> applyOverlayPreferredWidth(widthPx) },
             )
             val initialChips = lastSnapshot?.let { snap ->
-                OverlayMetricsFormatter.formatChips(snap, config.enabledOverlayMetrics, snap.clusterPower)
+                OverlayMetricsFormatter.formatChips(
+                    snap,
+                    config.enabledOverlayMetrics,
+                    snap.clusterPower,
+                    config.labelStyle,
+                )
             }.orEmpty()
             view.render(initialChips, config)
             val initW = view.preferredWindowWidth.takeIf { it > 0 } ?: 0
@@ -1012,6 +1105,74 @@ open class TelemetryOverlayService : Service() {
 
         private const val OLED_PIXEL_SHIFT_INTERVAL_MS = 60_000L
         private const val UNLOCK_WATCH_INTERVAL_MS = 500L
+        internal const val HAL_SKIN_POLL_INTERVAL_MS = 5_000L
+        internal const val HAL_SKIN_STALE_MS = 20_000L
+        private val HAL_SKIN_TEMP_PATTERN = Regex(
+            "Temperature\\{mValue=([-+0-9.eE]+), mType=([0-9]+), mName=([^,}]+), mStatus=([0-6])\\}",
+        )
+
+        internal fun parseHalSkinTemperature(raw: String): ThermalZoneReading? {
+            var section = ""
+            val currentHal = ArrayList<ThermalZoneReading>(4)
+            val cachedHal = ArrayList<ThermalZoneReading>(4)
+            for (line in raw.lineSequence()) {
+                val trimmed = line.trim()
+                when {
+                    trimmed.startsWith("Current temperatures from HAL:") -> {
+                        section = "current"
+                        continue
+                    }
+                    trimmed.startsWith("Cached temperatures:") -> {
+                        section = "cached"
+                        continue
+                    }
+                    section.isNotEmpty() && trimmed.endsWith(":") && trimmed.firstOrNull()?.isUpperCase() == true -> {
+                        section = ""
+                        continue
+                    }
+                }
+                if (section.isEmpty()) continue
+                val match = HAL_SKIN_TEMP_PATTERN.find(trimmed) ?: continue
+                if (match.groupValues[2] != "3") continue // Temperature.TYPE_SKIN
+                val deg = match.groupValues[1].toDoubleOrNull()
+                    ?.takeIf { it.isFinite() && it in -30.0..120.0 } ?: continue
+                val name = match.groupValues[3].trim().ifEmpty { "SKIN" }.take(64)
+                val milliC = (deg * 1000.0).roundToInt()
+                val reading = ThermalZoneReading(ThermalZoneKind.SKIN, name, milliC)
+                if (section == "current") currentHal.add(reading) else cachedHal.add(reading)
+            }
+            val source = currentHal.ifEmpty { cachedHal }
+            if (source.isEmpty()) return null
+            val nonZero = source.filterNot { it.tempMilliC == 0 }
+            val pool = nonZero.ifEmpty { source }
+            var bestPriority = Int.MAX_VALUE
+            var best: ThermalZoneReading? = null
+            for (reading in pool) {
+                val prio = PowerTelemetrySnapshot.skinZonePriority(reading.name)
+                if (prio < bestPriority || (prio == bestPriority && (best == null || reading.tempMilliC > best.tempMilliC))) {
+                    bestPriority = prio
+                    best = reading
+                }
+            }
+            return best
+        }
+
+        /**
+         * Prefers a fresh Android Thermal HAL `TYPE_SKIN` reading over raw sysfs board proxies
+         * (e.g., `xo-therm` on S23 Ultra / Snapdragon), while falling back seamlessly to sysfs
+         * `SKIN` zones whenever Thermal HAL is unavailable or stale.
+         */
+        internal fun injectHalSkinIfMissing(
+            snapshot: PowerTelemetrySnapshot,
+            halSkin: ThermalZoneReading?,
+            updatedMs: Long,
+            nowMs: Long,
+        ): PowerTelemetrySnapshot {
+            if (halSkin == null) return snapshot
+            if (updatedMs <= 0L || nowMs - updatedMs > HAL_SKIN_STALE_MS) return snapshot
+            val withoutSysfsSkin = snapshot.thermalZones.filterNot { it.kind == ThermalZoneKind.SKIN }
+            return snapshot.copy(thermalZones = withoutSysfsSkin + halSkin)
+        }
         private val OLED_SHIFT_OFFSETS = arrayOf(
             0 to 0,
             1 to 0,

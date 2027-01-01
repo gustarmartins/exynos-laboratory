@@ -168,7 +168,15 @@ class OverlayEngineTest {
         assertEquals("0.31W", byMetric[OverlayMetric.GPU_POWER]?.value)
         assertEquals("1.5/2.1/2.5G", byMetric[OverlayMetric.CPU_FREQS]?.value)
         assertEquals("555M 28%", byMetric[OverlayMetric.GPU_FREQ]?.value)
+        assertEquals("CPU", byMetric[OverlayMetric.TEMP_CPU]?.label)
+        assertEquals("44°", byMetric[OverlayMetric.TEMP_CPU]?.value)
+        assertEquals("GPU", byMetric[OverlayMetric.TEMP_GPU]?.label)
+        assertEquals("40°", byMetric[OverlayMetric.TEMP_GPU]?.value)
         assertEquals("C44° G40°", byMetric[OverlayMetric.TEMPS_CPU_GPU]?.value)
+        assertEquals("BAT", byMetric[OverlayMetric.TEMP_BATTERY]?.label)
+        assertEquals("34.2°", byMetric[OverlayMetric.TEMP_BATTERY]?.value)
+        assertEquals("SKIN", byMetric[OverlayMetric.TEMP_SKIN]?.label)
+        assertEquals("35.4°", byMetric[OverlayMetric.TEMP_SKIN]?.value)
         assertEquals("B34.2° S35.4°", byMetric[OverlayMetric.TEMP_BATTERY_SKIN]?.value)
         assertEquals("25%", byMetric[OverlayMetric.CPU_USAGE]?.value)
 
@@ -276,16 +284,39 @@ class OverlayEngineTest {
     }
 
     @Test
-    fun shortCriticalTextRespectsChipSizeAndCustomChipMetrics() {
+    fun shortCriticalTextRespectsChipModesOneUi62dpWidthAndCyclesCleanly() {
         val preview = OverlayMetricsFormatter.samplePreviewSnapshot()
         val compactCfg = OverlayConfig(
             notificationStyle = OverlayNotificationStyle.LIVE_CHIP_PROMOTED,
             liveChipSize = LiveChipSize.COMPACT,
         )
+        val compactPages = OverlayMetricsFormatter.formatChipPages(preview, compactCfg, preview.clusterPower)
+        assertEquals(1, compactPages.size)
         val normalShort = OverlayMetricsFormatter.formatShortCriticalText(preview, compactCfg, preview.clusterPower)
         assertTrue("Expected <= 14 chars, got '$normalShort'", normalShort.length <= 14)
-        assertEquals("-4.2W · 44°C", normalShort)
+        assertEquals("-4.2W·44°", normalShort)
+        assertTrue(
+            "Compact pill should fit One UI 62dp width, was ${OverlayMetricsFormatter.estimateChipTextWidthDp(normalShort)}",
+            OverlayMetricsFormatter.estimateChipTextWidthDp(normalShort) <= 65f,
+        )
 
+        // Exact FE repro case: Battery W + CPU load % in EXTENDED_MARQUEE must NEVER clip as "-6.3W · CP"
+        val feReproSnap = preview.copy(
+            battery = preview.battery?.copy(powerUw = -6_300_000L),
+            cpuTotalBusyPercent = 68f,
+        )
+        val feMarqueeCfg = compactCfg.copy(
+            liveChipSize = LiveChipSize.EXTENDED_MARQUEE,
+            enabledChipMetrics = setOf(OverlayMetric.BATTERY_POWER, OverlayMetric.CPU_USAGE),
+        )
+        val fePages = OverlayMetricsFormatter.formatChipPages(feReproSnap, feMarqueeCfg, feReproSnap.clusterPower)
+        assertEquals(listOf("-6.3W", "CPU 68%"), fePages)
+        assertEquals("-6.3W", OverlayMetricsFormatter.formatShortCriticalText(feReproSnap, feMarqueeCfg, feReproSnap.clusterPower, pageIndex = 0))
+        assertEquals("CPU 68%", OverlayMetricsFormatter.formatShortCriticalText(feReproSnap, feMarqueeCfg, feReproSnap.clusterPower, pageIndex = 1))
+        assertEquals("-6.3W", OverlayMetricsFormatter.formatShortCriticalText(feReproSnap, feMarqueeCfg, feReproSnap.clusterPower, pageIndex = 2))
+        assertEquals("-6.3W ▸ CPU 68%", OverlayMetricsFormatter.formatChipPreviewSummary(feReproSnap, feMarqueeCfg, feReproSnap.clusterPower))
+
+        // STANDARD packs short metrics tightly per 62dp page and upgrades solo pages to labeled tokens
         val standardCfg = compactCfg.copy(
             liveChipSize = LiveChipSize.STANDARD,
             enabledChipMetrics = setOf(
@@ -294,11 +325,16 @@ class OverlayEngineTest {
                 OverlayMetric.TEMPS_CPU_GPU,
             ),
         )
-        val standardText = OverlayMetricsFormatter.formatShortCriticalText(preview, standardCfg, preview.clusterPower)
-        assertTrue("Expected <= 26 chars, got '$standardText'", standardText.length <= LiveChipSize.STANDARD.maxChars)
-        assertTrue(standardText.contains("-4.2W"))
-        assertTrue(standardText.contains("SoC 2.3W"))
+        val standardPages = OverlayMetricsFormatter.formatChipPages(preview, standardCfg, preview.clusterPower)
+        assertEquals(listOf("-4.2W", "2.3W·44°"), standardPages)
+        for (page in standardPages) {
+            assertTrue(
+                "Standard page '$page' exceeds One UI 62dp budget",
+                OverlayMetricsFormatter.estimateChipTextWidthDp(page) <= OverlayMetricsFormatter.ONE_UI_CHIP_MAX_WIDTH_DP + 2.5f,
+            )
+        }
 
+        // EXTENDED_MARQUEE rotates cleanly across ALL selected metrics without cutting any metric
         val marqueeCfg = compactCfg.copy(
             liveChipSize = LiveChipSize.EXTENDED_MARQUEE,
             enabledChipMetrics = setOf(
@@ -310,15 +346,27 @@ class OverlayEngineTest {
                 OverlayMetric.TEMPS_CPU_GPU,
             ),
         )
-        val marqueeText = OverlayMetricsFormatter.formatShortCriticalText(preview, marqueeCfg, preview.clusterPower)
-        assertTrue("Expected > 14 chars for marquee chip, got '$marqueeText'", marqueeText.length > 14)
-        assertTrue(
-            "Expected <= 48 chars for marquee chip, got '$marqueeText'",
-            marqueeText.length <= LiveChipSize.EXTENDED_MARQUEE.maxChars,
+        val marqueePages = OverlayMetricsFormatter.formatChipPages(preview, marqueeCfg, preview.clusterPower)
+        assertEquals(6, marqueePages.size)
+        assertEquals("-4.2W", marqueePages[0])
+        assertEquals("L0.5W", marqueePages[1])
+        assertEquals("M~0.7W", marqueePages[2])
+        assertEquals("P~0.4W", marqueePages[3])
+        assertEquals("1.5/2.1/2.5", marqueePages[4])
+        assertEquals("C44° G40°", marqueePages[5])
+        // Every single metric in OverlayMetric.entries fits within the calibrated 62dp chip budget
+        val allMetricsCfg = compactCfg.copy(
+            liveChipSize = LiveChipSize.EXTENDED_MARQUEE,
+            enabledChipMetrics = OverlayMetric.entries.toSet(),
         )
-        assertTrue(marqueeText.contains("L0.5W"))
-        assertTrue(marqueeText.contains("M~0.7W"))
-        assertTrue(marqueeText.contains("P~0.4W"))
+        val allPages = OverlayMetricsFormatter.formatChipPages(preview, allMetricsCfg, preview.clusterPower)
+        assertEquals(OverlayMetric.entries.size, allPages.size)
+        for (page in allPages) {
+            assertTrue(
+                "Page '$page' too wide (${OverlayMetricsFormatter.estimateChipTextWidthDp(page)}dp) for 62dp One UI pill",
+                OverlayMetricsFormatter.estimateChipTextWidthDp(page) <= 65.0f,
+            )
+        }
 
         val wideSnap = preview.copy(
             battery = BatteryPowerSample(
@@ -347,6 +395,146 @@ class OverlayEngineTest {
         assertTrue(title.contains("-4.2W"))
         assertTrue(body.contains("SoC 2.34W"))
         assertTrue(body.contains("C44° G40°"))
+    }
+
+    @Test
+    fun granularThermalTogglesSplitLegacyPreferencesWithoutDataLoss() {
+        val legacy = setOf(
+            OverlayMetric.CLUSTER_LITTLE_POWER,
+            OverlayMetric.TEMPS_CPU_GPU,
+            OverlayMetric.TEMP_BATTERY_SKIN,
+        )
+        assertTrue(OverlayConfig.isMetricSelectedInUi(legacy, OverlayMetric.TEMP_CPU))
+        assertTrue(OverlayConfig.isMetricSelectedInUi(legacy, OverlayMetric.TEMP_GPU))
+        assertTrue(OverlayConfig.isMetricSelectedInUi(legacy, OverlayMetric.TEMP_BATTERY))
+        assertTrue(OverlayConfig.isMetricSelectedInUi(legacy, OverlayMetric.TEMP_SKIN))
+        assertEquals(5, OverlayConfig.uiSelectedMetricCount(legacy))
+
+        // Removing GPU °C splits TEMPS_CPU_GPU into TEMP_CPU only
+        val noGpu = OverlayConfig.toggleMetricInUi(legacy, OverlayMetric.TEMP_GPU)
+        assertFalse(OverlayMetric.TEMPS_CPU_GPU in noGpu)
+        assertTrue(OverlayMetric.TEMP_CPU in noGpu)
+        assertFalse(OverlayMetric.TEMP_GPU in noGpu)
+        assertTrue(OverlayConfig.isMetricSelectedInUi(noGpu, OverlayMetric.TEMP_CPU))
+        assertFalse(OverlayConfig.isMetricSelectedInUi(noGpu, OverlayMetric.TEMP_GPU))
+        assertEquals(4, OverlayConfig.uiSelectedMetricCount(noGpu))
+
+        // Removing Skin °C splits TEMP_BATTERY_SKIN into TEMP_BATTERY only
+        val noSkin = OverlayConfig.toggleMetricInUi(noGpu, OverlayMetric.TEMP_SKIN)
+        assertFalse(OverlayMetric.TEMP_BATTERY_SKIN in noSkin)
+        assertTrue(OverlayMetric.TEMP_BATTERY in noSkin)
+        assertFalse(OverlayMetric.TEMP_SKIN in noSkin)
+        assertEquals(3, OverlayConfig.uiSelectedMetricCount(noSkin))
+        assertEquals(
+            setOf(PowerProbeSection.PMIC, PowerProbeSection.THERMALS, PowerProbeSection.BATTERY),
+            OverlayConfig.sectionsForMetrics(noSkin),
+        )
+    }
+
+    @Test
+    fun compactLabelStylesDropRedundantPrefixesAndShrinkOverlayWidth() {
+        val base = OverlayMetricsFormatter.samplePreviewSnapshot()
+        val snap = base.copy(
+            clusterClocksKhz = mapOf(
+                "policy0" to 1_200_000,
+                "policy4" to 2_000_000,
+                "policy7" to 1_400_000,
+            ),
+            thermalZones = listOf(
+                ThermalZoneReading(ThermalZoneKind.CPU, "BIG", 68_000),
+                ThermalZoneReading(ThermalZoneKind.GPU, "G3D", 58_000),
+                ThermalZoneReading(ThermalZoneKind.BATTERY, "battery", 42_100),
+            ),
+        )
+
+        // Legacy combined metrics in SHORT/MINIMAL drop redundant TEMP and BAT° labels
+        val legacyShort = OverlayMetricsFormatter.formatChips(
+            snap,
+            setOf(OverlayMetric.TEMPS_CPU_GPU, OverlayMetric.TEMP_BATTERY_SKIN),
+            snap.clusterPower,
+            OverlayLabelStyle.SHORT,
+        ).associateBy { it.metric }
+        assertEquals("", legacyShort[OverlayMetric.TEMPS_CPU_GPU]?.label)
+        assertEquals("C68° G58°", legacyShort[OverlayMetric.TEMPS_CPU_GPU]?.value)
+        assertEquals("", legacyShort[OverlayMetric.TEMP_BATTERY_SKIN]?.label)
+        assertEquals("B42.1°", legacyShort[OverlayMetric.TEMP_BATTERY_SKIN]?.value)
+
+        // Individual metrics (GPU °C removed) in SHORT & MINIMAL use L/M/P/C/B and trim extras
+        val ownerMetrics = setOf(
+            OverlayMetric.CLUSTER_LITTLE_POWER,
+            OverlayMetric.CLUSTER_MID_POWER,
+            OverlayMetric.CLUSTER_PRIME_POWER,
+            OverlayMetric.CPU_FREQS,
+            OverlayMetric.TEMP_CPU,
+            OverlayMetric.TEMP_BATTERY,
+        )
+        val shortChips = OverlayMetricsFormatter.formatChips(
+            snap,
+            ownerMetrics,
+            snap.clusterPower,
+            OverlayLabelStyle.SHORT,
+        ).associateBy { it.metric }
+        assertEquals("L", shortChips[OverlayMetric.CLUSTER_LITTLE_POWER]?.label)
+        assertEquals("0.48W", shortChips[OverlayMetric.CLUSTER_LITTLE_POWER]?.value)
+        assertEquals("M", shortChips[OverlayMetric.CLUSTER_MID_POWER]?.label)
+        assertEquals("~0.69W", shortChips[OverlayMetric.CLUSTER_MID_POWER]?.value)
+        assertEquals("P", shortChips[OverlayMetric.CLUSTER_PRIME_POWER]?.label)
+        assertEquals("~0.43W", shortChips[OverlayMetric.CLUSTER_PRIME_POWER]?.value)
+        assertEquals("", shortChips[OverlayMetric.CPU_FREQS]?.label)
+        assertEquals("1.2/2.0/1.4G", shortChips[OverlayMetric.CPU_FREQS]?.value)
+        assertEquals("C", shortChips[OverlayMetric.TEMP_CPU]?.label)
+        assertEquals("68°", shortChips[OverlayMetric.TEMP_CPU]?.value)
+        assertEquals("B", shortChips[OverlayMetric.TEMP_BATTERY]?.label)
+        assertEquals("42.1°", shortChips[OverlayMetric.TEMP_BATTERY]?.value)
+
+        val minimalChips = OverlayMetricsFormatter.formatChips(
+            snap,
+            ownerMetrics,
+            snap.clusterPower,
+            OverlayLabelStyle.MINIMAL,
+        ).associateBy { it.metric }
+        assertEquals("0.5W", minimalChips[OverlayMetric.CLUSTER_LITTLE_POWER]?.value)
+        assertEquals("~0.7W", minimalChips[OverlayMetric.CLUSTER_MID_POWER]?.value)
+        assertEquals("~0.4W", minimalChips[OverlayMetric.CLUSTER_PRIME_POWER]?.value)
+        assertEquals("", minimalChips[OverlayMetric.CPU_FREQS]?.label)
+        assertEquals("1.2/2/1.4G", minimalChips[OverlayMetric.CPU_FREQS]?.value)
+        assertEquals("42°", minimalChips[OverlayMetric.TEMP_BATTERY]?.value)
+
+        // FloatingOverlayView width shrinks significantly: MINIMAL < SHORT < FULL
+        val view = FloatingOverlayView(app, { _, _ -> }, { _, _ -> }, {})
+        view.bindWindowAccessors(
+            windowX = { 0 },
+            windowY = { 0 },
+            maxBounds = { 4000 to 2000 },
+            maxWidth = { 4000 },
+        )
+        val fullCfg = OverlayConfig(
+            overlayEnabled = true,
+            layoutStyle = OverlayLayoutStyle.COMPACT_PILL,
+            labelStyle = OverlayLabelStyle.FULL,
+            enabledOverlayMetrics = setOf(
+                OverlayMetric.CLUSTER_LITTLE_POWER,
+                OverlayMetric.CLUSTER_MID_POWER,
+                OverlayMetric.CLUSTER_PRIME_POWER,
+                OverlayMetric.CPU_FREQS,
+                OverlayMetric.TEMPS_CPU_GPU,
+                OverlayMetric.TEMP_BATTERY_SKIN,
+            ),
+        )
+        val fullChips = OverlayMetricsFormatter.formatChips(snap, fullCfg.enabledOverlayMetrics, snap.clusterPower, OverlayLabelStyle.FULL)
+        view.render(fullChips, fullCfg)
+        val fullW = view.preferredWindowWidth
+
+        val shortCfg = fullCfg.copy(labelStyle = OverlayLabelStyle.SHORT, enabledOverlayMetrics = ownerMetrics)
+        view.render(shortChips.values.toList(), shortCfg)
+        val shortW = view.preferredWindowWidth
+
+        val minimalCfg = fullCfg.copy(labelStyle = OverlayLabelStyle.MINIMAL, enabledOverlayMetrics = ownerMetrics)
+        view.render(minimalChips.values.toList(), minimalCfg)
+        val minimalW = view.preferredWindowWidth
+
+        assertTrue("Expected SHORT ($shortW) narrower than FULL ($fullW)", shortW < fullW)
+        assertTrue("Expected MINIMAL ($minimalW) narrower than SHORT ($shortW)", minimalW < shortW)
     }
 
     // -------------------------------------------------------------------------
@@ -424,6 +612,123 @@ class OverlayEngineTest {
         assertEquals(3, notification.actions?.size)
         val contentIntent = shadowOf(notification.contentIntent).savedIntent
         assertTrue(contentIntent.getBooleanExtra(TelemetryOverlayController.EXTRA_OPEN_OVERLAY_SETTINGS, false))
+    }
+
+    @Test
+    fun liveChipTickerCyclesPagesAcrossIntervalsEvenWhenTelemetryIsSteady() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val shadowNm = shadowOf(nm)
+        val snap = OverlayMetricsFormatter.samplePreviewSnapshot().copy(
+            battery = OverlayMetricsFormatter.samplePreviewSnapshot().battery?.copy(powerUw = -6_300_000L),
+            cpuTotalBusyPercent = 68f,
+        )
+        val gate = NotificationThrottleGate()
+        val marqueeCfg = OverlayConfig(
+            overlayEnabled = false,
+            notificationStyle = OverlayNotificationStyle.LIVE_CHIP_PROMOTED,
+            liveChipSize = LiveChipSize.EXTENDED_MARQUEE,
+            enabledChipMetrics = setOf(OverlayMetric.BATTERY_POWER, OverlayMetric.CPU_USAGE),
+            notificationMinIntervalMs = 2_000,
+        )
+
+        // First post shows page 0 ("-6.3W") and advances nextChipPageIndex to 1
+        assertTrue(
+            OverlayNotificationBuilder.notifyIfChanged(
+                context = app,
+                gate = gate,
+                snapshot = snap,
+                config = marqueeCfg,
+                nowMs = 1_000L,
+            ),
+        )
+        assertEquals(
+            "-6.3W",
+            shadowNm.getNotification(OverlayNotificationBuilder.NOTIFICATION_ID)
+                ?.extras
+                ?.getString("android.shortCriticalText"),
+        )
+        assertEquals(0, gate.currentDisplayChipPageIndex)
+        assertEquals(1, gate.nextChipPageIndex)
+
+        // Within minIntervalMs -> throttled, does NOT skip page 1
+        assertFalse(
+            OverlayNotificationBuilder.notifyIfChanged(
+                context = app,
+                gate = gate,
+                snapshot = snap,
+                config = marqueeCfg,
+                nowMs = 2_000L,
+            ),
+        )
+        assertEquals(1, gate.nextChipPageIndex)
+
+        // After minIntervalMs -> advances to page 1 ("CPU 68%") even with identical snapshot!
+        assertTrue(
+            OverlayNotificationBuilder.notifyIfChanged(
+                context = app,
+                gate = gate,
+                snapshot = snap,
+                config = marqueeCfg,
+                nowMs = 3_000L,
+            ),
+        )
+        assertEquals(
+            "CPU 68%",
+            shadowNm.getNotification(OverlayNotificationBuilder.NOTIFICATION_ID)
+                ?.extras
+                ?.getString("android.shortCriticalText"),
+        )
+        assertEquals(1, gate.currentDisplayChipPageIndex)
+        assertEquals(2, gate.nextChipPageIndex)
+
+        // Next interval wraps back to page 0 ("-6.3W") with fresh live values
+        val updatedSnap = snap.copy(
+            battery = snap.battery?.copy(powerUw = -4_900_000L),
+        )
+        assertTrue(
+            OverlayNotificationBuilder.notifyIfChanged(
+                context = app,
+                gate = gate,
+                snapshot = updatedSnap,
+                config = marqueeCfg,
+                nowMs = 5_000L,
+            ),
+        )
+        assertEquals(
+            "-4.9W",
+            shadowNm.getNotification(OverlayNotificationBuilder.NOTIFICATION_ID)
+                ?.extras
+                ?.getString("android.shortCriticalText"),
+        )
+        assertEquals(2, gate.currentDisplayChipPageIndex)
+        assertEquals(3, gate.nextChipPageIndex)
+
+        // Paused posts "Paused" and does NOT advance chip page index
+        val pageBeforePause = gate.nextChipPageIndex
+        assertTrue(
+            OverlayNotificationBuilder.notifyIfChanged(
+                context = app,
+                gate = gate,
+                snapshot = updatedSnap,
+                config = marqueeCfg,
+                paused = true,
+                nowMs = 5_500L,
+                force = true,
+            ),
+        )
+        assertEquals(
+            "Paused",
+            shadowNm.getNotification(OverlayNotificationBuilder.NOTIFICATION_ID)
+                ?.extras
+                ?.getString("android.shortCriticalText"),
+        )
+        assertEquals(pageBeforePause, gate.nextChipPageIndex)
+
+        // Config change resetChipPage() restarts cleanly at page 0
+        gate.resetChipPage()
+        assertEquals(0, gate.nextChipPageIndex)
+        assertEquals(0, gate.currentDisplayChipPageIndex)
     }
 
     // -------------------------------------------------------------------------
@@ -507,9 +812,10 @@ class OverlayEngineTest {
                 overlayEnabled = true,
                 notificationStyle = OverlayNotificationStyle.LIVE_CHIP_PROMOTED,
                 layoutStyle = OverlayLayoutStyle.METRIC_GRID,
+                labelStyle = OverlayLabelStyle.SHORT,
                 enabledOverlayMetrics = emptySet(), // explicit empty set must persist!
-                enabledNotificationMetrics = setOf(OverlayMetric.BATTERY_POWER, OverlayMetric.CPU_USAGE),
-                enabledChipMetrics = setOf(OverlayMetric.BATTERY_POWER, OverlayMetric.CLUSTER_MID_POWER),
+                enabledNotificationMetrics = setOf(OverlayMetric.BATTERY_POWER, OverlayMetric.TEMP_CPU, OverlayMetric.CPU_USAGE),
+                enabledChipMetrics = setOf(OverlayMetric.BATTERY_POWER, OverlayMetric.CLUSTER_MID_POWER, OverlayMetric.TEMP_BATTERY),
                 liveChipSize = LiveChipSize.EXTENDED_MARQUEE,
                 pollIntervalMs = 500,
                 notificationMinIntervalMs = 3000,
@@ -864,6 +1170,126 @@ class OverlayEngineTest {
             foregroundPromotions++
             super.enterForeground(id, notification)
         }
+    }
+
+    @Test
+    fun halSkinParserAndInjectorReadsSamsungThermalServiceCleanly() {
+        val feDumpsys = """
+            IsStatusOverride: false
+            Thermal Status: 2
+            Current temperatures from HAL:
+            	Temperature{mValue=48.9, mType=0, mName=AP, mStatus=0}
+            	Temperature{mValue=39.2, mType=2, mName=BAT, mStatus=0}
+            	Temperature{mValue=50.2, mType=5, mName=PA, mStatus=0}
+            	Temperature{mValue=40.4, mType=3, mName=SKIN, mStatus=2}
+            	Temperature{mValue=33.2, mType=4, mName=USB, mStatus=0}
+            Current cooling devices from HAL:
+            Temperature static thresholds from HAL:
+            	Temperature{mValue=99.0, mType=3, mName=SKIN_FAKE, mStatus=6}
+        """.trimIndent()
+
+        val parsed = TelemetryOverlayService.parseHalSkinTemperature(feDumpsys)
+        assertEquals(ThermalZoneReading(ThermalZoneKind.SKIN, "SKIN", 40_400), parsed)
+
+        // Injects when sysfs had no SKIN zone and reading is fresh
+        val noSkinSnap = OverlayMetricsFormatter.samplePreviewSnapshot().copy(
+            thermalZones = listOf(ThermalZoneReading(ThermalZoneKind.CPU, "BIG", 60_000)),
+        )
+        val injected = TelemetryOverlayService.injectHalSkinIfMissing(
+            snapshot = noSkinSnap,
+            halSkin = parsed,
+            updatedMs = 10_000L,
+            nowMs = 14_000L,
+        )
+        assertEquals(40.4f, injected.skinTempC!!, 0.01f)
+
+        // Skips stale readings older than HAL_SKIN_STALE_MS
+        val stale = TelemetryOverlayService.injectHalSkinIfMissing(
+            snapshot = noSkinSnap,
+            halSkin = parsed,
+            updatedMs = 10_000L,
+            nowMs = 35_000L,
+        )
+        assertEquals(null, stale.skinTempC)
+
+        // Fresh HAL SKIN prefers calibrated HAL reading over noisier sysfs board proxy (e.g. S23U xo-therm)
+        val s23uSysfsSnap = OverlayMetricsFormatter.samplePreviewSnapshot().copy(
+            thermalZones = listOf(
+                ThermalZoneReading(ThermalZoneKind.CPU, "cpu-1-5", 39_400),
+                ThermalZoneReading(ThermalZoneKind.SKIN, "xo-therm", 34_636),
+            ),
+        )
+        val s23uHal = ThermalZoneReading(ThermalZoneKind.SKIN, "SKIN", 33_000)
+        val upgraded = TelemetryOverlayService.injectHalSkinIfMissing(
+            snapshot = s23uSysfsSnap,
+            halSkin = s23uHal,
+            updatedMs = 10_000L,
+            nowMs = 12_000L,
+        )
+        assertEquals(33.0f, upgraded.skinTempC!!, 0.01f)
+        assertEquals(39.4f, upgraded.maxCpuTempC!!, 0.01f)
+
+        // When HAL is stale/unavailable, sysfs fallback (xo-therm) is preserved cleanly
+        val fallback = TelemetryOverlayService.injectHalSkinIfMissing(
+            snapshot = s23uSysfsSnap,
+            halSkin = s23uHal,
+            updatedMs = 10_000L,
+            nowMs = 35_000L,
+        )
+        assertEquals(34.636f, fallback.skinTempC!!, 0.01f)
+
+        // Pixel multi-sensor HAL: primary VIRTUAL-SKIN beats VIRTUAL-SKIN-HINT & disp_therm
+        val pixelDumpsys = """
+            Current temperatures from HAL:
+            	Temperature{mValue=38.0, mType=3, mName=disp_therm, mStatus=0}
+            	Temperature{mValue=39.1, mType=3, mName=VIRTUAL-SKIN-HINT, mStatus=1}
+            	Temperature{mValue=36.2, mType=3, mName=VIRTUAL-SKIN, mStatus=1}
+            	Temperature{mValue=0.0, mType=3, mName=SUB_SKIN, mStatus=0}
+            Current cooling devices from HAL:
+        """.trimIndent()
+        assertEquals(
+            ThermalZoneReading(ThermalZoneKind.SKIN, "VIRTUAL-SKIN", 36_200),
+            TelemetryOverlayService.parseHalSkinTemperature(pixelDumpsys),
+        )
+
+        // Xiaomi / Poco multi-sensor HAL: picks max among shell_* zones
+        val xiaomiDumpsys = """
+            Current temperatures from HAL:
+            	Temperature{mValue=35.1, mType=3, mName=shell_front, mStatus=0}
+            	Temperature{mValue=36.4, mType=3, mName=shell_back, mStatus=1}
+            	Temperature{mValue=35.8, mType=3, mName=shell_frame, mStatus=0}
+            	Temperature{mValue=39.5, mType=3, mName=xo-therm, mStatus=0}
+            Current cooling devices from HAL:
+        """.trimIndent()
+        assertEquals(
+            ThermalZoneReading(ThermalZoneKind.SKIN, "shell_back", 36_400),
+            TelemetryOverlayService.parseHalSkinTemperature(xiaomiDumpsys),
+        )
+
+        // Falls back to Cached temperatures when Current temperatures from HAL is empty
+        val cachedOnlyDumpsys = """
+            Cached temperatures:
+            	Temperature{mValue=37.5, mType=3, mName=skin-therm, mStatus=1}
+            HAL Ready: false
+        """.trimIndent()
+        assertEquals(
+            ThermalZoneReading(ThermalZoneKind.SKIN, "skin-therm", 37_500),
+            TelemetryOverlayService.parseHalSkinTemperature(cachedOnlyDumpsys),
+        )
+
+        // Opt-in gating: only queries HAL when TEMP_SKIN or TEMP_BATTERY_SKIN is active
+        assertFalse(
+            OverlayConfig(
+                overlayEnabled = true,
+                enabledOverlayMetrics = setOf(OverlayMetric.TEMP_CPU, OverlayMetric.TEMP_BATTERY),
+            ).needsSkinThermalHal,
+        )
+        assertTrue(
+            OverlayConfig(
+                overlayEnabled = true,
+                enabledOverlayMetrics = setOf(OverlayMetric.TEMP_SKIN),
+            ).needsSkinThermalHal,
+        )
     }
 
     @Test

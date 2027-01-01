@@ -43,6 +43,12 @@ enum class OverlayVerticalAnchor {
     BELOW_STATUS_BAR,
 }
 
+enum class OverlayLabelStyle {
+    FULL,
+    SHORT,
+    MINIMAL,
+}
+
 enum class LiveChipSize(val maxChars: Int) {
     COMPACT(14),
     STANDARD(26),
@@ -59,7 +65,11 @@ enum class OverlayMetric {
     GPU_POWER,
     CPU_FREQS,
     GPU_FREQ,
+    TEMP_CPU,
+    TEMP_GPU,
     TEMPS_CPU_GPU,
+    TEMP_BATTERY,
+    TEMP_SKIN,
     TEMP_BATTERY_SKIN,
     CPU_USAGE,
 }
@@ -68,6 +78,7 @@ data class OverlayConfig(
     val overlayEnabled: Boolean = false,
     val notificationStyle: OverlayNotificationStyle = OverlayNotificationStyle.OFF,
     val layoutStyle: OverlayLayoutStyle = OverlayLayoutStyle.COMPACT_PILL,
+    val labelStyle: OverlayLabelStyle = OverlayLabelStyle.FULL,
     val enabledOverlayMetrics: Set<OverlayMetric> = DEFAULT_OVERLAY_METRICS,
     val enabledNotificationMetrics: Set<OverlayMetric> = DEFAULT_NOTIFICATION_METRICS,
     val enabledChipMetrics: Set<OverlayMetric> = DEFAULT_CHIP_METRICS,
@@ -112,6 +123,12 @@ data class OverlayConfig(
         get() {
             val active = activeMetrics
             return OverlayMetric.CLUSTER_MID_POWER in active || OverlayMetric.CLUSTER_PRIME_POWER in active
+        }
+
+    val needsSkinThermalHal: Boolean
+        get() {
+            val active = activeMetrics
+            return OverlayMetric.TEMP_SKIN in active || OverlayMetric.TEMP_BATTERY_SKIN in active
         }
 
     /**
@@ -192,8 +209,14 @@ data class OverlayConfig(
 
                     OverlayMetric.CPU_FREQS -> sections.add(PowerProbeSection.CPU_CLOCKS)
                     OverlayMetric.GPU_FREQ -> sections.add(PowerProbeSection.GPU)
-                    OverlayMetric.TEMPS_CPU_GPU -> sections.add(PowerProbeSection.THERMALS)
-                    OverlayMetric.TEMP_BATTERY_SKIN -> {
+                    OverlayMetric.TEMP_CPU,
+                    OverlayMetric.TEMP_GPU,
+                    OverlayMetric.TEMP_SKIN,
+                    OverlayMetric.TEMPS_CPU_GPU,
+                    -> sections.add(PowerProbeSection.THERMALS)
+                    OverlayMetric.TEMP_BATTERY,
+                    OverlayMetric.TEMP_BATTERY_SKIN,
+                    -> {
                         sections.add(PowerProbeSection.THERMALS)
                         sections.add(PowerProbeSection.BATTERY)
                     }
@@ -201,6 +224,67 @@ data class OverlayConfig(
                 }
             }
             return sections
+        }
+
+        private val UI_DISPLAY_METRICS: List<OverlayMetric> = listOf(
+            OverlayMetric.BATTERY_POWER,
+            OverlayMetric.BATTERY_DETAILS,
+            OverlayMetric.SOC_TOTAL_POWER,
+            OverlayMetric.CLUSTER_LITTLE_POWER,
+            OverlayMetric.CLUSTER_MID_POWER,
+            OverlayMetric.CLUSTER_PRIME_POWER,
+            OverlayMetric.GPU_POWER,
+            OverlayMetric.CPU_FREQS,
+            OverlayMetric.GPU_FREQ,
+            OverlayMetric.CPU_USAGE,
+            OverlayMetric.TEMP_CPU,
+            OverlayMetric.TEMP_GPU,
+            OverlayMetric.TEMP_BATTERY,
+            OverlayMetric.TEMP_SKIN,
+        )
+
+        /**
+         * Maps UI selection state for granular thermal toggles while preserving
+         * backward compatibility with legacy combined thermal preferences.
+         */
+        fun isMetricSelectedInUi(selected: Set<OverlayMetric>, metric: OverlayMetric): Boolean = when (metric) {
+            OverlayMetric.TEMP_CPU, OverlayMetric.TEMP_GPU ->
+                metric in selected || OverlayMetric.TEMPS_CPU_GPU in selected
+            OverlayMetric.TEMP_BATTERY, OverlayMetric.TEMP_SKIN ->
+                metric in selected || OverlayMetric.TEMP_BATTERY_SKIN in selected
+            else -> metric in selected
+        }
+
+        /** Counts how many metric chips are currently selected in the settings UI. */
+        fun uiSelectedMetricCount(selected: Set<OverlayMetric>): Int =
+            UI_DISPLAY_METRICS.count { isMetricSelectedInUi(selected, it) }
+
+        /**
+         * Toggles [metric] in [current], splitting legacy combined thermal metrics
+         * ([OverlayMetric.TEMPS_CPU_GPU] / [OverlayMetric.TEMP_BATTERY_SKIN]) into individual
+         * sensors on first toggle so users can hide GPU °C or Skin °C independently.
+         */
+        fun toggleMetricInUi(current: Set<OverlayMetric>, metric: OverlayMetric): Set<OverlayMetric> {
+            val next = current.toMutableSet()
+            when (metric) {
+                OverlayMetric.TEMP_CPU, OverlayMetric.TEMP_GPU -> {
+                    if (OverlayMetric.TEMPS_CPU_GPU in next) {
+                        next.remove(OverlayMetric.TEMPS_CPU_GPU)
+                        next.add(OverlayMetric.TEMP_CPU)
+                        next.add(OverlayMetric.TEMP_GPU)
+                    }
+                }
+                OverlayMetric.TEMP_BATTERY, OverlayMetric.TEMP_SKIN -> {
+                    if (OverlayMetric.TEMP_BATTERY_SKIN in next) {
+                        next.remove(OverlayMetric.TEMP_BATTERY_SKIN)
+                        next.add(OverlayMetric.TEMP_BATTERY)
+                        next.add(OverlayMetric.TEMP_SKIN)
+                    }
+                }
+                else -> Unit
+            }
+            if (!next.add(metric)) next.remove(metric)
+            return next
         }
     }
 }

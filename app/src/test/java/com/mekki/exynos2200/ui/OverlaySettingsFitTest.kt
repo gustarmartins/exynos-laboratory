@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.mekki.exynos2200.overlay.OverlayConfig
+import com.mekki.exynos2200.overlay.OverlayLabelStyle
 import com.mekki.exynos2200.overlay.OverlayLayoutStyle
 import com.mekki.exynos2200.overlay.OverlayMetric
 import com.mekki.exynos2200.overlay.OverlayMetricsFormatter
@@ -136,36 +137,38 @@ class OverlaySettingsFitTest {
             assertTrue(texts >= 35, "only $texts texts checked at font $scale")
         }
 
-        // Verify all 4 overlay layout preview styles render cleanly at 2x font scale.
+        // Verify all 4 overlay layout preview styles & all label styles render cleanly at 2x font scale.
         font = 2f
-        for (style in OverlayLayoutStyle.entries) {
-            config = config.copy(layoutStyle = style)
-            compose.waitForIdle()
-            val previewNode = compose.onNode(hasTestTag("overlay-preview-card"), useUnmergedTree = true)
-            previewNode.performScrollTo()
-            compose.waitForIdle()
-            val card = previewNode.fetchSemanticsNode()
-            for (node in card.all()) {
-                val results = mutableListOf<TextLayoutResult>()
-                node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
-                val layout = results.singleOrNull() ?: continue
-                val text = layout.layoutInput.text.text
-                val last = layout.lineCount - 1
-                assertTrue(
-                    (0..last).none(layout::isLineEllipsized) && layout.getLineEnd(last) == text.length,
-                    "style $style: \"$text\" is cut off in overlay-preview-card",
-                )
-                assertTrue(
-                    node.boundsInRoot.left >= card.boundsInRoot.left - 1f &&
-                        node.boundsInRoot.right <= card.boundsInRoot.right + 1f,
-                    "style $style: \"$text\" leaves overlay-preview-card",
-                )
-                assertEquals(
-                    node.size.width.toFloat(),
-                    node.boundsInRoot.width,
-                    1f,
-                    "style $style: \"$text\" is clipped in overlay-preview-card",
-                )
+        for (labelStyle in OverlayLabelStyle.entries) {
+            for (style in OverlayLayoutStyle.entries) {
+                config = config.copy(layoutStyle = style, labelStyle = labelStyle)
+                compose.waitForIdle()
+                val previewNode = compose.onNode(hasTestTag("overlay-preview-card"), useUnmergedTree = true)
+                previewNode.performScrollTo()
+                compose.waitForIdle()
+                val card = previewNode.fetchSemanticsNode()
+                for (node in card.all()) {
+                    val results = mutableListOf<TextLayoutResult>()
+                    node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+                    val layout = results.singleOrNull() ?: continue
+                    val text = layout.layoutInput.text.text
+                    val last = layout.lineCount - 1
+                    assertTrue(
+                        (0..last).none(layout::isLineEllipsized) && layout.getLineEnd(last) == text.length,
+                        "style $style/$labelStyle: \"$text\" is cut off in overlay-preview-card",
+                    )
+                    assertTrue(
+                        node.boundsInRoot.left >= card.boundsInRoot.left - 1f &&
+                            node.boundsInRoot.right <= card.boundsInRoot.right + 1f,
+                        "style $style/$labelStyle: \"$text\" leaves overlay-preview-card",
+                    )
+                    assertEquals(
+                        node.size.width.toFloat(),
+                        node.boundsInRoot.width,
+                        1f,
+                        "style $style/$labelStyle: \"$text\" is clipped in overlay-preview-card",
+                    )
+                }
             }
         }
     }

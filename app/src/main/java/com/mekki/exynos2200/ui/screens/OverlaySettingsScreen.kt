@@ -81,6 +81,7 @@ import com.mekki.exynos2200.overlay.OverlayConfig
 import com.mekki.exynos2200.overlay.OverlayDiagSnapshot
 import com.mekki.exynos2200.overlay.OverlayDiagnostics
 import com.mekki.exynos2200.overlay.OverlayHorizontalAlignment
+import com.mekki.exynos2200.overlay.OverlayLabelStyle
 import com.mekki.exynos2200.overlay.OverlayLayoutStyle
 import com.mekki.exynos2200.overlay.OverlayMetric
 import com.mekki.exynos2200.overlay.OverlayMetricsFormatter
@@ -118,8 +119,10 @@ private val CLOCK_LOAD_METRICS = listOf(
 )
 
 private val THERMAL_METRICS = listOf(
-    OverlayMetric.TEMPS_CPU_GPU,
-    OverlayMetric.TEMP_BATTERY_SKIN,
+    OverlayMetric.TEMP_CPU,
+    OverlayMetric.TEMP_GPU,
+    OverlayMetric.TEMP_BATTERY,
+    OverlayMetric.TEMP_SKIN,
 )
 
 private val POLL_CADENCES_MS = listOf(500, 1000, 2000, 3000, 5000)
@@ -160,9 +163,19 @@ private fun overlayMetricLabelRes(metric: OverlayMetric): Int = when (metric) {
     OverlayMetric.GPU_POWER -> R.string.overlay_metric_gpu_power
     OverlayMetric.CPU_FREQS -> R.string.overlay_metric_cpu_freqs
     OverlayMetric.GPU_FREQ -> R.string.overlay_metric_gpu_freq
+    OverlayMetric.TEMP_CPU -> R.string.overlay_metric_temp_cpu
+    OverlayMetric.TEMP_GPU -> R.string.overlay_metric_temp_gpu
     OverlayMetric.TEMPS_CPU_GPU -> R.string.overlay_metric_temps_cpu_gpu
+    OverlayMetric.TEMP_BATTERY -> R.string.overlay_metric_temp_battery
+    OverlayMetric.TEMP_SKIN -> R.string.overlay_metric_temp_skin
     OverlayMetric.TEMP_BATTERY_SKIN -> R.string.overlay_metric_temp_battery_skin
     OverlayMetric.CPU_USAGE -> R.string.overlay_metric_cpu_usage
+}
+
+private fun labelStyleLabelRes(style: OverlayLabelStyle): Int = when (style) {
+    OverlayLabelStyle.FULL -> R.string.overlay_label_style_full
+    OverlayLabelStyle.SHORT -> R.string.overlay_label_style_short
+    OverlayLabelStyle.MINIMAL -> R.string.overlay_label_style_minimal
 }
 
 private fun surfaceThemeLabelRes(theme: OverlaySurfaceTheme): Int = when (theme) {
@@ -405,11 +418,15 @@ internal fun OverlaySettingsContent(
             OverlayStyleAndMetricsCard(
                 config = config,
                 onSelectLayout = { style -> onUpdateConfig { it.copy(layoutStyle = style) } },
+                onSelectLabelStyle = { style -> onUpdateConfig { it.copy(labelStyle = style) } },
                 onToggleMetric = { metric ->
                     onUpdateConfig { current ->
-                        val next = current.enabledOverlayMetrics.toMutableSet()
-                        if (!next.add(metric)) next.remove(metric)
-                        current.copy(enabledOverlayMetrics = next)
+                        current.copy(
+                            enabledOverlayMetrics = OverlayConfig.toggleMetricInUi(
+                                current.enabledOverlayMetrics,
+                                metric,
+                            ),
+                        )
                     }
                 },
             )
@@ -419,7 +436,7 @@ internal fun OverlaySettingsContent(
                 summary = stringResource(
                     R.string.overlay_chip_group_summary,
                     stringResource(liveChipSizeLabelRes(config.liveChipSize)),
-                    config.enabledChipMetrics.size,
+                    OverlayConfig.uiSelectedMetricCount(config.enabledChipMetrics),
                 ),
                 icon = Icons.Outlined.Notifications,
                 expanded = liveChipGroupExpanded,
@@ -458,9 +475,12 @@ internal fun OverlaySettingsContent(
                     selected = config.enabledChipMetrics,
                     onToggle = { metric ->
                         onUpdateConfig { current ->
-                            val next = current.enabledChipMetrics.toMutableSet()
-                            if (!next.add(metric)) next.remove(metric)
-                            current.copy(enabledChipMetrics = next)
+                            current.copy(
+                                enabledChipMetrics = OverlayConfig.toggleMetricInUi(
+                                    current.enabledChipMetrics,
+                                    metric,
+                                ),
+                            )
                         }
                     },
                 )
@@ -470,7 +490,7 @@ internal fun OverlaySettingsContent(
                 title = stringResource(R.string.overlay_notif_group_title),
                 summary = stringResource(
                     R.string.overlay_notif_group_summary,
-                    config.enabledNotificationMetrics.size,
+                    OverlayConfig.uiSelectedMetricCount(config.enabledNotificationMetrics),
                     stringResource(cadenceLabelRes(config.notificationMinIntervalMs)),
                 ),
                 icon = Icons.Outlined.Notifications,
@@ -487,9 +507,12 @@ internal fun OverlaySettingsContent(
                     selected = config.enabledNotificationMetrics,
                     onToggle = { metric ->
                         onUpdateConfig { current ->
-                            val next = current.enabledNotificationMetrics.toMutableSet()
-                            if (!next.add(metric)) next.remove(metric)
-                            current.copy(enabledNotificationMetrics = next)
+                            current.copy(
+                                enabledNotificationMetrics = OverlayConfig.toggleMetricInUi(
+                                    current.enabledNotificationMetrics,
+                                    metric,
+                                ),
+                            )
                         }
                     },
                 )
@@ -954,8 +977,13 @@ private fun OverlayLivePreviewCard(
     val colors = LocalExynosColors.current
     val snapshot = liveSnapshot ?: remember { OverlayMetricsFormatter.samplePreviewSnapshot() }
     val isLive = liveSnapshot != null
-    val chips = remember(snapshot, config.enabledOverlayMetrics) {
-        OverlayMetricsFormatter.formatChips(snapshot, config.enabledOverlayMetrics)
+    val chips = remember(snapshot, config.enabledOverlayMetrics, config.labelStyle) {
+        OverlayMetricsFormatter.formatChips(
+            snapshot = snapshot,
+            metrics = config.enabledOverlayMetrics,
+            clusterAttribution = snapshot.clusterPower,
+            labelStyle = config.labelStyle,
+        )
     }
     val notificationTitle = remember(snapshot, config) {
         OverlayMetricsFormatter.formatNotificationTitle(snapshot, config)
@@ -963,8 +991,11 @@ private fun OverlayLivePreviewCard(
     val notificationBody = remember(snapshot, config) {
         OverlayMetricsFormatter.formatNotificationBody(snapshot, config)
     }
-    val shortChipText = remember(snapshot, config) {
-        OverlayMetricsFormatter.formatShortCriticalText(snapshot, config, snapshot.clusterPower)
+    val chipPages = remember(snapshot, config) {
+        OverlayMetricsFormatter.formatChipPages(snapshot, config, snapshot.clusterPower)
+    }
+    val shortChipPreview = remember(snapshot, config) {
+        OverlayMetricsFormatter.formatChipPreviewSummary(snapshot, config, snapshot.clusterPower)
     }
 
     Surface(
@@ -1022,13 +1053,23 @@ private fun OverlayLivePreviewCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (shortChipText.isNotBlank()) {
+                if (shortChipPreview.isNotBlank()) {
+                    val effectiveCycleMs = maxOf(config.pollIntervalMs, config.notificationMinIntervalMs)
+                    val chipPreviewText = if (chipPages.size > 1) {
+                        stringResource(
+                            R.string.overlay_preview_live_chip_cycle_label,
+                            stringResource(cadenceLabelRes(effectiveCycleMs)),
+                            shortChipPreview,
+                        )
+                    } else {
+                        stringResource(R.string.overlay_preview_live_chip_label, shortChipPreview)
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = colors.accentContainer,
                     ) {
                         Text(
-                            stringResource(R.string.overlay_preview_live_chip_label, shortChipText),
+                            chipPreviewText,
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.accent,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1150,26 +1191,57 @@ private fun PreviewBackdropStrip(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 } else {
+                    val clampedScale = config.textScale.coerceIn(
+                        OverlayConfig.MIN_TEXT_SCALE,
+                        OverlayConfig.MAX_TEXT_SCALE,
+                    )
                     val baseTextStyle = MaterialTheme.typography.labelMedium.copy(
                         fontSize = baseFontSize,
-                        lineHeight = (15f * config.textScale.coerceIn(OverlayConfig.MIN_TEXT_SCALE, OverlayConfig.MAX_TEXT_SCALE)).sp,
+                        lineHeight = (15f * clampedScale).sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                         shadow = shadow,
                     )
+                    val inlineLabelStyle = baseTextStyle.copy(
+                        fontSize = (9.5f * clampedScale).sp,
+                        lineHeight = (12f * clampedScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val chipGap = when (config.labelStyle) {
+                        OverlayLabelStyle.MINIMAL -> 5.dp
+                        OverlayLabelStyle.SHORT -> 6.5.dp
+                        OverlayLabelStyle.FULL -> 8.dp
+                    }
+                    val labelGap = when (config.labelStyle) {
+                        OverlayLabelStyle.MINIMAL -> 1.dp
+                        OverlayLabelStyle.SHORT -> 2.dp
+                        OverlayLabelStyle.FULL -> 3.dp
+                    }
                     when (config.layoutStyle) {
                         OverlayLayoutStyle.COMPACT_PILL -> {
                             FlowRow(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(chipGap),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 chips.forEach { chip ->
-                                    Text(
-                                        text = chip.value,
-                                        style = baseTextStyle,
-                                        color = chipColor(chip.tone),
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(labelGap),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (chip.label.isNotEmpty()) {
+                                            Text(
+                                                text = chip.label,
+                                                style = inlineLabelStyle,
+                                                color = labelMutedColor,
+                                            )
+                                        }
+                                        Text(
+                                            text = chip.value,
+                                            style = baseTextStyle,
+                                            color = chipColor(chip.tone),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1177,15 +1249,27 @@ private fun PreviewBackdropStrip(
                         OverlayLayoutStyle.SINGLE_LINE_BAR -> {
                             FlowRow(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(chipGap + 2.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 chips.forEach { chip ->
-                                    Text(
-                                        text = "${chip.label} ${chip.value}",
-                                        style = baseTextStyle,
-                                        color = chipColor(chip.tone),
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(labelGap),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (chip.label.isNotEmpty()) {
+                                            Text(
+                                                text = chip.label,
+                                                style = inlineLabelStyle,
+                                                color = labelMutedColor,
+                                            )
+                                        }
+                                        Text(
+                                            text = chip.value,
+                                            style = baseTextStyle,
+                                            color = chipColor(chip.tone),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1203,19 +1287,29 @@ private fun PreviewBackdropStrip(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = chip.label,
-                                            style = baseTextStyle.copy(fontWeight = FontWeight.Medium),
-                                            color = labelMutedColor,
-                                            modifier = Modifier.weight(0.38f),
-                                        )
-                                        Text(
-                                            text = chip.value,
-                                            style = baseTextStyle,
-                                            color = chipColor(chip.tone),
-                                            textAlign = TextAlign.End,
-                                            modifier = Modifier.weight(0.62f),
-                                        )
+                                        if (chip.label.isNotEmpty()) {
+                                            Text(
+                                                text = chip.label,
+                                                style = baseTextStyle.copy(fontWeight = FontWeight.Medium),
+                                                color = labelMutedColor,
+                                                modifier = Modifier.weight(0.38f),
+                                            )
+                                            Text(
+                                                text = chip.value,
+                                                style = baseTextStyle,
+                                                color = chipColor(chip.tone),
+                                                textAlign = TextAlign.End,
+                                                modifier = Modifier.weight(0.62f),
+                                            )
+                                        } else {
+                                            Text(
+                                                text = chip.value,
+                                                style = baseTextStyle,
+                                                color = chipColor(chip.tone),
+                                                textAlign = TextAlign.End,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1231,15 +1325,17 @@ private fun PreviewBackdropStrip(
                             ) {
                                 chips.forEach { chip ->
                                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                        Text(
-                                            text = chip.label,
-                                            style = baseTextStyle.copy(
-                                                fontSize = (10f * config.textScale.coerceIn(0.75f, 1.5f)).sp,
-                                                lineHeight = (12f * config.textScale.coerceIn(0.75f, 1.5f)).sp,
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            color = labelMutedColor,
-                                        )
+                                        if (chip.label.isNotEmpty()) {
+                                            Text(
+                                                text = chip.label,
+                                                style = baseTextStyle.copy(
+                                                    fontSize = (10f * clampedScale).sp,
+                                                    lineHeight = (12f * clampedScale).sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                color = labelMutedColor,
+                                            )
+                                        }
                                         Text(
                                             text = chip.value,
                                             style = baseTextStyle,
@@ -1396,6 +1492,7 @@ private fun MasterTogglesCard(
 private fun OverlayStyleAndMetricsCard(
     config: OverlayConfig,
     onSelectLayout: (OverlayLayoutStyle) -> Unit,
+    onSelectLabelStyle: (OverlayLabelStyle) -> Unit,
     onToggleMetric: (OverlayMetric) -> Unit,
 ) {
     val activeSections = remember(config) {
@@ -1452,6 +1549,32 @@ private fun OverlayStyleAndMetricsCard(
                         )
                     }
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.overlay_label_style_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OverlayLabelStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = config.labelStyle == style,
+                            onClick = { onSelectLabelStyle(style) },
+                            label = { Text(stringResource(labelStyleLabelRes(style))) },
+                            modifier = Modifier.testTag("overlay-label-style-${style.name.lowercase()}"),
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.overlay_label_style_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             HorizontalDivider()
@@ -1516,7 +1639,7 @@ private fun MetricChipGroup(
         ) {
             metrics.forEach { metric ->
                 FilterChip(
-                    selected = metric in selected,
+                    selected = OverlayConfig.isMetricSelectedInUi(selected, metric),
                     onClick = { onToggle(metric) },
                     label = { Text(stringResource(overlayMetricLabelRes(metric))) },
                 )
