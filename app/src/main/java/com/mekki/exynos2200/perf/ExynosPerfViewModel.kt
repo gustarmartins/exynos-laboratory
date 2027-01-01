@@ -851,30 +851,32 @@ class ExynosPerfViewModel(
         val seq = sampleSeq.incrementAndGet()
         val writeBefore = lastWriteSeq.get()
         val snap = _state.value
-        val (sample, thermal, rawPower) = coroutineScope {
-            val powerDeferred = async {
-                if (SharedPowerTelemetry.isServiceActive.value) {
-                    val shared = SharedPowerTelemetry.latestFresh()?.takeIf {
-                        it.battery != null || it.rails != null
-                    }
-                    if (shared != null) {
-                        powerStream.closeStream()
-                        return@async shared
-                    }
-                }
-                powerStream.sample()?.also { fresh ->
+        val rawPower = if (SharedPowerTelemetry.isServiceActive.value) {
+            val shared = SharedPowerTelemetry.latestFresh()?.takeIf {
+                it.battery != null || it.rails != null
+            }
+            if (shared != null) {
+                powerStream.closeStream()
+                shared
+            } else {
+                powerStream.sample(sections = PowerProbeSection.ALL)?.also { fresh ->
                     SharedPowerTelemetry.publish(fresh, fromService = false)
                 }
             }
-            val (telemetrySample, thermalSnapshot) = backend.readTelemetrySample(
-                gpu = snap.gpu,
-                clusters = snap.clusters,
-                clusterTargets = snap.clusterTargets,
-                gpuTarget = snap.gpuTarget,
-                includeHalThermal = false,
-            )
-            Triple(telemetrySample, thermalSnapshot, powerDeferred.await())
+        } else {
+            powerStream.sample(sections = PowerProbeSection.ALL)?.also { fresh ->
+                SharedPowerTelemetry.publish(fresh, fromService = false)
+            }
         }
+        val usableNative = rawPower?.takeIf { snap.bootId.isBlank() || it.bootId == snap.bootId }
+        val (sample, thermal) = backend.readTelemetrySample(
+            gpu = snap.gpu,
+            clusters = snap.clusters,
+            clusterTargets = snap.clusterTargets,
+            gpuTarget = snap.gpuTarget,
+            includeHalThermal = false,
+            nativeSnapshot = usableNative,
+        )
         _state.update { cur ->
             val mergedThermal = mergeThermal(cur.thermal, thermal)
             val staleForWrites = lastWriteSeq.get() != writeBefore

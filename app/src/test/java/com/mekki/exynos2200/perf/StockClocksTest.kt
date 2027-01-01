@@ -216,6 +216,92 @@ class StockClocksTest {
         assertTrue(" gpu-policy kgsl msm-adreno-tz keep 0 " in phone.requests.single())
     }
 
+    @Test fun kgslPresetRetriesAfterGpuPriorityShiftsLiveMax() = runBlocking {
+        val gpu = PerfGpuControl(
+            kind = "kgsl", path = "/sys/class/kgsl/kgsl-3d0/devfreq", hzMultiplier = 1L, governor = "msm-adreno-tz",
+            governors = listOf("msm-adreno-tz"), current = 220000000L, min = 220000000L, max = 719000000L,
+            frequencies = listOf(220000000L, 525000000L, 719000000L),
+        )
+        var liveMax = 719000000L
+        var revision = 10L
+        val commands = mutableListOf<String>()
+        val runner = object : RootCommandRunner {
+            override suspend fun hasRoot() = true
+            override suspend fun run(command: String): CommandResult {
+                commands += command
+                return when {
+                    "managed request " in command && "frequency-priority gpu " in command -> {
+                        val id = command.substringAfter("managed request ").substringBefore(' ')
+                        liveMax = 525000000L
+                        revision++
+                        CommandResult(0, """{"id":"$id","result":"APPLIED","revision":$revision}""", "")
+                    }
+                    "managed request " in command && "gpu-policy kgsl " in command -> {
+                        val id = command.substringAfter("managed request ").substringBefore(' ')
+                        val priorMax = command.trim().substringAfterLast(' ').toLongOrNull()
+                        if (priorMax != liveMax) {
+                            CommandResult(
+                                2,
+                                """{"id":"$id","result":"REJECTED","message":"Unsupported operation or changed prior value. Refresh and review the control."}""",
+                                "",
+                            )
+                        } else {
+                            revision++
+                            CommandResult(0, """{"id":"$id","result":"APPLIED","revision":$revision}""", "")
+                        }
+                    }
+                    "===SYSFS===" in command -> CommandResult(
+                        0,
+                        """
+                        ===SYSFS===
+                        GPU|kgsl|/sys/class/kgsl/kgsl-3d0/devfreq|1|msm-adreno-tz|msm-adreno-tz|220000000 525000000 719000000|220000000|220000000|$liveMax|0
+                        ===MANAGED_V1===
+                        REVISION=$revision
+                        """.trimIndent(),
+                        "",
+                    )
+                    else -> CommandResult(0, "", "")
+                }
+            }
+        }
+        val state = ExynosPerfUiState(
+            hasRoot = true,
+            bootId = "boot-1",
+            revision = revision,
+            module = ModuleStatus(installed = true, enabled = true, versionCode = 122),
+            gpu = gpu,
+            priorities = mapOf(
+                PriorityResource.GPU to PriorityLaneState(
+                    resource = PriorityResource.GPU,
+                    supported = true,
+                    enabled = false,
+                    ceilingsKhz = listOf(220000, 525000, 719000),
+                    selectorByKhz = mapOf(220000 to 220, 525000 to 525, 719000 to 719),
+                ),
+            ),
+        )
+        val preset = PerfPreset(
+            id = "builtin:snapdragon-daily-heavy",
+            name = "Daily (heavy)",
+            summary = "Higher multitasking WALT ceilings with CPU and GPU priority lanes.",
+            values = mapOf(
+                "gpuPriority.enabled" to "true",
+                "gpuPriority.maximum" to "525",
+                "gpu.governor" to "msm-adreno-tz",
+                "gpu.min" to "220",
+                "gpu.max" to "525",
+            ),
+        )
+        val outcome = PerfBackend(runner).applyPresetSteps(state, preset)
+        assertTrue(outcome.failed.isEmpty(), "Expected clean retry without failure, got: ${outcome.failed}")
+        assertTrue("gpuPriority" in outcome.applied)
+        assertTrue("gpu" in outcome.applied)
+        val gpuReqs = commands.filter { "gpu-policy kgsl " in it }
+        assertEquals(2, gpuReqs.size)
+        assertTrue(gpuReqs[0].trim().endsWith(" 719000000"))
+        assertTrue(gpuReqs[1].trim().endsWith(" 525000000"))
+    }
+
     @Test fun stockGovernorFollowsTheVendorThenWalt() {
         fun pick(all: String, vendor: String? = null, kernel: String? = "performance", seen: String? = null) =
             PerfGovernorGuard.stockGovernor(all.split(' '), vendor, kernel, seen)

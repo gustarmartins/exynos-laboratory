@@ -1031,7 +1031,11 @@ OWNER=%s
         clusters: List<PerfCluster> = emptyList(),
         clusterTargets: Map<String, ClusterTargetMemory> = emptyMap(),
         gpuTarget: GpuTargetMemory? = null,
+        nativeSnapshot: PowerTelemetrySnapshot? = null,
     ): Pair<PerfTelemetrySample?, HardwareThermalSnapshot?> {
+        val hasNativeDisplay = nativeSnapshot?.display != null
+        val hasNativeCpuUsage = nativeSnapshot?.cpuTotalBusyPercent != null
+        val hasNativeThermals = !includeHalThermal && nativeSnapshot?.thermalZones?.isNotEmpty() == true
         val gpuCmd = if (gpu != null) {
             val p = shellQuote(gpu.path)
             if (gpu.kind == "kgsl") {
@@ -1075,8 +1079,25 @@ OWNER=%s
             }
         } else ""
 
+        val statCmd = if (hasNativeCpuUsage) "" else {
+            """awk '/^cpu[0-9]* / { print "STAT|" ${'$'}1 "|" ${'$'}2 "|" ${'$'}3 "|" ${'$'}4 "|" ${'$'}5 "|" ${'$'}6 "|" ${'$'}7 "|" ${'$'}8 }' /proc/stat 2>/dev/null"""
+        }
+        val panelCmd = if (hasNativeDisplay) "" else {
+            """
+            if [ -r /sys/class/lcd/panel/vrr ]; then
+                read -r panel_hz panel_flags < /sys/class/lcd/panel/vrr && printf 'PANEL_HZ=%s\n' "${'$'}panel_hz"
+            fi
+            """.trimIndent()
+        }
+        val thermalCmd = if (hasNativeThermals) "" else {
+            """
+            printf '%s\n' '---THERMAL---'
+            ${HardwareThermalProbe.command(includeHal = includeHalThermal)}
+            """.trimIndent()
+        }
+
         val cmd = """
-            awk '/^cpu[0-9]* / { print "STAT|" ${'$'}1 "|" ${'$'}2 "|" ${'$'}3 "|" ${'$'}4 "|" ${'$'}5 "|" ${'$'}6 "|" ${'$'}7 "|" ${'$'}8 }' /proc/stat 2>/dev/null
+            $statCmd
             for c in /sys/devices/system/cpu/cpu[0-9]*; do
                 idx=${'$'}{c##*cpu}
                 _on=1
@@ -1093,9 +1114,7 @@ OWNER=%s
                 IFS= read -r _max < "${'$'}p/scaling_max_freq" 2>/dev/null || true
                 printf 'CLU|%s|%s|%s\n' "${'$'}id" "${'$'}_cur" "${'$'}_max"
             done
-            if [ -r /sys/class/lcd/panel/vrr ]; then
-                read -r panel_hz panel_flags < /sys/class/lcd/panel/vrr && printf 'PANEL_HZ=%s\n' "${'$'}panel_hz"
-            fi
+            $panelCmd
             $gpuCmd
             if [ -r /sys/kernel/gpu/gpu_min_clock ]; then
                 IFS= read -r _samsung_floor < /sys/kernel/gpu/gpu_min_clock && printf 'GPU_SAMSUNG_MIN=%s\n' "${'$'}_samsung_floor"
@@ -1106,15 +1125,29 @@ OWNER=%s
             fi
             ${ThrottleAttribution.shellSnippet()}
             ${ChargingTelemetryParser.shellSnippet()}
-            printf '%s\n' '---THERMAL---'
-            ${HardwareThermalProbe.command(includeHal = includeHalThermal)}
+            $thermalCmd
         """.trimIndent()
         val lane = if (includeHalThermal) ShellLane.BACKGROUND else ShellLane.TELEMETRY
         val res = runner.run(lane, cmd)
         if (!res.isSuccess && res.stdout.isBlank()) return null to null
         val parts = res.stdout.split("---THERMAL---", limit = 2)
         val telemetryRaw = parts[0]
-        val thermal = parts.getOrNull(1)?.let { HardwareThermalProbe.parse(it) }
+        val thermal = if (hasNativeThermals && nativeSnapshot != null) {
+            HardwareThermalSnapshot(
+                boot = nativeSnapshot.bootId,
+                temperatures = buildList {
+                    nativeSnapshot.battery?.tempDeciC?.let { dc ->
+                        add(HardwareTemperature("BATTERY", "battery", dc.toLong() * 100L))
+                    }
+                    nativeSnapshot.thermalZones.forEach { z ->
+                        add(HardwareTemperature(z.kind.name, z.name, z.tempMilliC.toLong()))
+                    }
+                },
+                thermalStatus = null,
+            )
+        } else {
+            parts.getOrNull(1)?.let { HardwareThermalProbe.parse(it) }
+        }
 
         val curTicks = mutableMapOf<String, CpuTickSnapshot>()
         val coreOnline = mutableMapOf<Int, Boolean>()
@@ -1190,22 +1223,34 @@ OWNER=%s
             )
         }
 
-        val prev = prevCpuTicks
-        prevCpuTicks = curTicks
-        fun pct(name: String): Double? {
-            val a = prev[name] ?: return null
-            val b = curTicks[name] ?: return null
-            val dt = b.total - a.total
-            val di = b.idle - a.idle
-            if (dt <= 0L) return null
-            return (((dt - di).toDouble() / dt.toDouble()) * 100.0).coerceIn(0.0, 100.0)
-        }
-        val cpuPct = pct("cpu")
-        val coreUsage = buildMap {
-            curTicks.keys.filter { it.startsWith("cpu") && it.length > 3 }.forEach { k ->
-                val idx = k.removePrefix("cpu").toIntOrNull() ?: return@forEach
-                pct(k)?.let { put(idx, it) }
+        val cpuPct: Double?
+        val coreUsage: Map<Int, Double>
+        if (hasNativeCpuUsage && nativeSnapshot != null) {
+            cpuPct = nativeSnapshot.cpuTotalBusyPercent?.toDouble()
+            coreUsage = nativeSnapshot.coreBusyPercent.mapValues { (_, v) -> v.toDouble() }
+        } else {
+            val prev = prevCpuTicks
+            prevCpuTicks = curTicks
+            fun pct(name: String): Double? {
+                val a = prev[name] ?: return null
+                val b = curTicks[name] ?: return null
+                val dt = b.total - a.total
+                val di = b.idle - a.idle
+                if (dt <= 0L) return null
+                return (((dt - di).toDouble() / dt.toDouble()) * 100.0).coerceIn(0.0, 100.0)
             }
+            cpuPct = pct("cpu")
+            coreUsage = buildMap {
+                curTicks.keys.filter { it.startsWith("cpu") && it.length > 3 }.forEach { k ->
+                    val idx = k.removePrefix("cpu").toIntOrNull() ?: return@forEach
+                    pct(k)?.let { put(idx, it) }
+                }
+            }
+        }
+        val effectivePanelRateHz = if (hasNativeDisplay) {
+            nativeSnapshot?.display?.let { d -> if (d.panelActive == false) null else d.panelRateHz }
+        } else {
+            panelRateHz
         }
 
         val sample = PerfTelemetrySample(
@@ -1218,7 +1263,7 @@ OWNER=%s
             gpuCurrent = gpuCur,
             gpuBusyPercent = gpuBusy,
             gpuMin = gpuMin,
-            panelRateHz = panelRateHz,
+            panelRateHz = effectivePanelRateHz,
             samsungGpuMin = samsungGpuMin,
             devfreqGpuMin = devfreqGpuMin,
             gpuMax = gpuMax,
@@ -1932,7 +1977,20 @@ OWNER=%s
                 else targetMax == null || (!gpu.stockMax && (gpu.requestedMax ?: gpu.max) == targetMax && gpu.max == targetMax))
             if (!gpuMatches) {
                 steps += PresetStep("gpu") {
-                    val r = applyGpuPolicy(currentState, currentState.gpu ?: gpu, gov, min, max)
+                    var liveGpu = currentState.gpu ?: gpu
+                    var r = applyGpuPolicy(currentState, liveGpu, gov, min, max)
+                    if (r.retryableConflict && currentState.module.active) {
+                        val sync = readClockSyncState(moduleActive = true, bootId = currentState.bootId)
+                        if (sync != null) {
+                            currentState = currentState.copy(
+                                revision = sync.revision ?: currentState.revision,
+                                clusters = sync.clusters.ifEmpty { currentState.clusters },
+                                gpu = sync.gpu ?: currentState.gpu,
+                            )
+                            liveGpu = currentState.gpu ?: liveGpu
+                            r = applyGpuPolicy(currentState, liveGpu, gov, min, max)
+                        }
+                    }
                     if (r.ok && currentState.module.active) currentState = currentState.copy(revision = currentState.revision + 1)
                     r
                 }

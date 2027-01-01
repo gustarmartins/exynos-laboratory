@@ -59,8 +59,8 @@ class ReadmeScreenshotGeneratorTest {
                 INST=1
                 EN=1
                 PEND=0
-                VER=v1.0.30
-                CODE=123
+                VER=v1.0.31
+                CODE=124
                 ===COMMON===
                 BOOT=$BOOT
                 MODEL=SM-S711B

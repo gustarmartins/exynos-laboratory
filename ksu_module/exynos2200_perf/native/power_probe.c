@@ -42,6 +42,10 @@ static int parse_args(int argc, char **argv, struct pp_roots *roots,
             roots->gpu_root = argv[++i];
         } else if (!strcmp(argv[i], "--thermal-root") && i + 1 < argc) {
             roots->thermal_root = argv[++i];
+        } else if (!strcmp(argv[i], "--dri-root") && i + 1 < argc) {
+            roots->dri_root = argv[++i];
+        } else if (!strcmp(argv[i], "--panel-root") && i + 1 < argc) {
+            roots->panel_root = argv[++i];
         } else {
             return -1;
         }
@@ -58,6 +62,8 @@ int main(int argc, char **argv) {
         .cpu_root = getenv("EXYNOS_POWER_CPU_ROOT"),
         .gpu_root = getenv("EXYNOS_POWER_GPU_ROOT"),
         .thermal_root = getenv("EXYNOS_POWER_THERMAL_ROOT"),
+        .dri_root = getenv("EXYNOS_POWER_DRI_ROOT"),
+        .panel_root = getenv("EXYNOS_POWER_PANEL_ROOT"),
     };
     unsigned default_sections = PP_SEC_POWER_DEFAULT;
     bool stream_mode = false;

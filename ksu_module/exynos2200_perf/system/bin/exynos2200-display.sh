@@ -80,6 +80,27 @@ display_saved() {
 }
 display_panel_json() {
     _dpj_hz=''
+    _dpj_probe=${0%/*}/exynos2200-power-probe
+    [ -x "$_dpj_probe" ] || _dpj_probe=/data/adb/modules/exynos2200_perf/system/bin/exynos2200-power-probe
+    if [ -x "$_dpj_probe" ]; then
+        _dpj_out=$("$_dpj_probe" --once --sections 40 </dev/null 2>/dev/null)
+        _dpj_disp=$(printf '%s\n' "$_dpj_out" | awk -F'|' '
+          /^DISP\|/ {
+            seen=1; hz=""; act=""
+            for (i=2; i<=NF; i++) {
+              if ($i ~ /^panel_hz=[0-9]+$/) hz=substr($i, 10)
+              else if ($i ~ /^active=[01]$/) act=substr($i, 8)
+            }
+            if (act == "0") { print "null"; exit }
+            if (hz != "" && hz+0 >= 1 && hz+0 <= 1000) { print hz; exit }
+            print "null"; exit
+          }
+          END { if (!seen) exit 1 }')
+        if [ $? -eq 0 ] && [ -n "$_dpj_disp" ]; then
+            printf '%s' "$_dpj_disp"
+            return 0
+        fi
+    fi
     [ -r /sys/class/lcd/panel/vrr ] && read -r _dpj_hz _dpj_flags < /sys/class/lcd/panel/vrr
     case "$_dpj_hz" in ''|*[!0-9]*|0*) printf 'null' ;; *) printf '%s' "$_dpj_hz" ;; esac
 }

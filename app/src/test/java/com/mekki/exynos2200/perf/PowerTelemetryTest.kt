@@ -315,7 +315,8 @@ class PowerTelemetryTest {
     @Test
     fun sectionBitmaskAndSharedPowerTelemetryFreshnessWork() {
         assertEquals(0x03, PowerProbeSection.toMask(PowerProbeSection.POWER_ONLY))
-        assertEquals(0x3f, PowerProbeSection.toMask(PowerProbeSection.ALL))
+        assertEquals(0x3f, PowerProbeSection.toMask(PowerProbeSection.OVERLAY_SECTIONS))
+        assertEquals(0x7f, PowerProbeSection.toMask(PowerProbeSection.ALL))
         assertEquals(0x14, PowerProbeSection.toMask(setOf(PowerProbeSection.CPU_CLOCKS, PowerProbeSection.THERMALS)))
 
         SharedPowerTelemetry.resetForTests()

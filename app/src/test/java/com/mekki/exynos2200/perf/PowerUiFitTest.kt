@@ -46,8 +46,8 @@ class PowerUiFitTest {
                 ===MOD===
                 INST=1
                 EN=1
-                VER=v1.0.30
-                CODE=123
+                VER=v1.0.31
+                CODE=124
                 ===COMMON===
                 BOOT=$BOOT
                 MANUF=samsung

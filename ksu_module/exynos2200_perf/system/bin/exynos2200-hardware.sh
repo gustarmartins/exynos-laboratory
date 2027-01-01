@@ -83,8 +83,9 @@ hardware_validate_policy() {
 hardware_validate_gpu_bound() {
     hardware_uint "$2" && [ -w "$1" ] || return 1
     _hvgb_live=$(rd "$1")
-    if [ "$GPU_KIND" = sgpu ]; then
-        # SGPU reads return the aggregate of all votes, not our prior value. The managed revision guards ours.
+    if [ "$GPU_KIND" = sgpu ] || [ "$GPU_KIND" = kgsl ]; then
+        # SGPU and KGSL devfreq reads return the aggregate of all votes (thermal, HyPer, PM QoS),
+        # not just our prior value. The managed revision guards ours.
         hardware_uint "$_hvgb_live"
     else
         [ "$_hvgb_live" = "$2" ]
@@ -442,7 +443,8 @@ hardware_apply_gpu() {
     if [ "$(rd "$GPU_PATH/governor")" != "$_hag_gov" ]; then
         hardware_write "$GPU_PATH/governor" "$_hag_gov" || return 1
     fi
-    if [ "$_hag_min" != keep ] && [ "$_hag_max" != keep ] && ! hardware_frequency_le "$_hag_min" "$8"; then
+    _hag_live_max=$(rd "$GPU_PATH/max_freq")
+    if [ "$_hag_min" != keep ] && [ "$_hag_max" != keep ] && { ! hardware_frequency_le "$_hag_min" "${_hag_live_max:-$8}" || [ "$_hag_max" = 0 ]; }; then
         hardware_request_frequency "$GPU_PATH/max_freq" "$_hag_max" && hardware_request_frequency "$GPU_PATH/min_freq" "$_hag_min" || return 1
     else
         hardware_request_frequency "$GPU_PATH/min_freq" "$_hag_min" && hardware_request_frequency "$GPU_PATH/max_freq" "$_hag_max" || return 1

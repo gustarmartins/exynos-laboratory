@@ -1,6 +1,6 @@
 id=exynos2200_perf
 name=tweak-exynos2200 Performance Module
-version=v1.0.30
-versionCode=123
+version=v1.0.31
+versionCode=124
 author=gustarmartins
 description=Optional KernelSU/Magisk companion module for tweak-exynos2200 (Samsung Exynos 2200 / Galaxy CPU, GPU, HyPer priority lanes, refresh rate, and boot replay).

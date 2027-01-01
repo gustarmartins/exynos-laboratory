@@ -27,9 +27,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__linux__) && defined(__has_include)
+#if __has_include(<drm/drm.h>) && __has_include(<drm/drm_mode.h>)
+#include <drm/drm.h>
+#include <drm/drm_mode.h>
+#define PP_HAS_DRM_UAPI 1
+#endif
+#endif
 
 enum {
     PP_READ_OK = 0,
@@ -262,9 +270,10 @@ enum {
     PP_SEC_GPU           = 1u << 3, /* 0x08 */
     PP_SEC_TEMP          = 1u << 4, /* 0x10 */
     PP_SEC_CPU           = 1u << 5, /* 0x20 */
+    PP_SEC_DISPLAY       = 1u << 6, /* 0x40 */
     PP_SEC_POWER_DEFAULT = PP_SEC_BATTERY | PP_SEC_PMIC,
     PP_SEC_ALL           = PP_SEC_BATTERY | PP_SEC_PMIC | PP_SEC_CLK |
-                           PP_SEC_GPU | PP_SEC_TEMP | PP_SEC_CPU,
+                           PP_SEC_GPU | PP_SEC_TEMP | PP_SEC_CPU | PP_SEC_DISPLAY,
 };
 
 enum {
@@ -290,6 +299,8 @@ struct pp_roots {
     const char *cpu_root;     /* /sys/devices/system/cpu/cpufreq */
     const char *gpu_root;     /* NULL -> auto-probe devfreq/kgsl/sys-kernel-gpu */
     const char *thermal_root; /* /sys/class/thermal */
+    const char *dri_root;     /* /dev/dri */
+    const char *panel_root;   /* /sys/class/lcd/panel */
 };
 
 struct pp_cpu_tick {
@@ -368,6 +379,11 @@ struct pp_context {
     struct pp_sysfs_reader proc_stat;
     struct pp_cpu_tick prev_cpu_total;
     struct pp_cpu_tick prev_cpu_cores[PP_MAX_CORES];
+
+    /* Display DRM KMS + panel sysfs fallback */
+    bool drm_discovered;
+    int drm_fd;
+    struct pp_sysfs_reader panel_vrr;
 };
 
 struct pp_battery_sample {
@@ -438,6 +454,17 @@ struct pp_cpu_sample {
     int core_dpct[PP_MAX_CORES]; /* 0..1000 tenths of %, or -1 */
 };
 
+struct pp_display_sample {
+    bool present;
+    bool has_panel_hz;
+    int panel_hz;
+    bool has_active;
+    bool active;
+    int width;
+    int height;
+    char src[16];
+};
+
 struct pp_snapshot {
     char boot_id[40];
     uint64_t elapsed_us;
@@ -449,6 +476,7 @@ struct pp_snapshot {
     int thermal_count;
     struct pp_thermal_entry thermals[PP_MAX_THERMAL_ZONES];
     struct pp_cpu_sample cpu;
+    struct pp_display_sample display;
 };
 
 static inline bool pp_parse_hex_mask(const char *text, unsigned *out_mask) {
@@ -540,6 +568,9 @@ static inline void pp_context_init(struct pp_context *ctx, struct pp_roots roots
     ctx->roots.cpu_root = roots.cpu_root ? roots.cpu_root : "/sys/devices/system/cpu/cpufreq";
     ctx->roots.gpu_root = roots.gpu_root; /* NULL => auto-probe standard Android GPU nodes */
     ctx->roots.thermal_root = roots.thermal_root ? roots.thermal_root : "/sys/class/thermal";
+    ctx->roots.dri_root = roots.dri_root ? roots.dri_root : "/dev/dri";
+    ctx->roots.panel_root = roots.panel_root ? roots.panel_root : "/sys/class/lcd/panel";
+    ctx->drm_fd = -1;
     for (int i = 0; i < PP_B_COUNT; i++) pp_sysfs_init(&ctx->batt[i]);
     for (int i = 0; i < PP_U_COUNT; i++) pp_sysfs_init(&ctx->usb[i]);
     pp_sysfs_init(&ctx->ac_online);
@@ -555,6 +586,7 @@ static inline void pp_context_init(struct pp_context *ctx, struct pp_roots roots
     pp_sysfs_init(&ctx->gpu_busy_reader);
     for (int i = 0; i < PP_MAX_THERMAL_ZONES; i++) pp_sysfs_init(&ctx->thermal_slots[i].reader);
     pp_sysfs_init(&ctx->proc_stat);
+    pp_sysfs_init(&ctx->panel_vrr);
 }
 
 static inline void pp_context_close(struct pp_context *ctx) {
@@ -573,6 +605,12 @@ static inline void pp_context_close(struct pp_context *ctx) {
     pp_sysfs_reset(&ctx->gpu_busy_reader);
     for (int i = 0; i < PP_MAX_THERMAL_ZONES; i++) pp_sysfs_reset(&ctx->thermal_slots[i].reader);
     pp_sysfs_reset(&ctx->proc_stat);
+    pp_sysfs_reset(&ctx->panel_vrr);
+    if (ctx->drm_fd >= 0) {
+        close(ctx->drm_fd);
+        ctx->drm_fd = -1;
+    }
+    ctx->drm_discovered = false;
     ctx->pmic_discovered = false;
     ctx->clk_discovered = false;
     ctx->gpu_discovered = false;
@@ -1632,6 +1670,258 @@ static inline void pp_collect_cpu(struct pp_context *ctx, struct pp_cpu_sample *
     }
 }
 
+#ifdef PP_HAS_DRM_UAPI
+static inline int pp_drm_mode_hz(const struct drm_mode_modeinfo *m) {
+    if (!m) return 0;
+    if (m->vrefresh >= 1 && m->vrefresh <= 1000) return (int)m->vrefresh;
+    if (m->clock > 0 && m->htotal > 0 && m->vtotal > 0) {
+        uint64_t denom = (uint64_t)m->htotal * (uint64_t)m->vtotal;
+        uint64_t hz = ((uint64_t)m->clock * 1000ULL + (denom / 2ULL)) / denom;
+        if (hz >= 1 && hz <= 1000) return (int)hz;
+    }
+    return 0;
+}
+
+static inline int pp_drm_connector_priority(uint32_t connector_type) {
+    switch (connector_type) {
+        case DRM_MODE_CONNECTOR_DSI: return 0;
+        case DRM_MODE_CONNECTOR_eDP: return 1;
+        case DRM_MODE_CONNECTOR_LVDS: return 2;
+        case DRM_MODE_CONNECTOR_VIRTUAL: return 99;
+        default: return 10;
+    }
+}
+
+static inline int pp_drm_open_primary(struct pp_context *ctx) {
+    if (ctx->drm_fd >= 0) return ctx->drm_fd;
+    if (ctx->drm_discovered) return -1;
+    ctx->drm_discovered = true;
+    if (!ctx->roots.dri_root || !*ctx->roots.dri_root) return -1;
+
+    for (int idx = 0; idx < 4; idx++) {
+        char path[PP_NODE_PATH_MAX];
+        if (snprintf(path, sizeof(path), "%s/card%d", ctx->roots.dri_root, idx) >= (int)sizeof(path))
+            continue;
+        int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        if (fd < 0) continue;
+        struct stat st;
+        if (fstat(fd, &st) != 0 || !S_ISCHR(st.st_mode)) {
+            close(fd);
+            continue;
+        }
+        struct drm_set_client_cap cap = { DRM_CLIENT_CAP_ATOMIC, 1 };
+        (void)ioctl(fd, DRM_IOCTL_SET_CLIENT_CAP, &cap);
+
+        struct drm_mode_card_res res;
+        memset(&res, 0, sizeof(res));
+        if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) == 0 &&
+            res.count_crtcs > 0 && res.count_connectors > 0) {
+            ctx->drm_fd = fd;
+            return fd;
+        }
+        close(fd);
+    }
+    return -1;
+}
+
+static inline bool pp_drm_query(struct pp_context *ctx, struct pp_display_sample *out) {
+    int fd = pp_drm_open_primary(ctx);
+    if (fd < 0) return false;
+
+    struct drm_mode_card_res res;
+    memset(&res, 0, sizeof(res));
+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) {
+        if (errno == EBADF || errno == ENODEV || errno == EIO) {
+            close(ctx->drm_fd);
+            ctx->drm_fd = -1;
+            ctx->drm_discovered = false;
+        }
+        return false;
+    }
+    if (res.count_crtcs == 0 || res.count_connectors == 0) return false;
+
+    uint32_t crtcs[32] = {0}, conns[32] = {0}, encs[32] = {0}, fbs[32] = {0};
+    if (res.count_crtcs > 32) res.count_crtcs = 32;
+    if (res.count_connectors > 32) res.count_connectors = 32;
+    if (res.count_encoders > 32) res.count_encoders = 32;
+    if (res.count_fbs > 32) res.count_fbs = 32;
+    res.crtc_id_ptr = (uint64_t)(uintptr_t)crtcs;
+    res.connector_id_ptr = (uint64_t)(uintptr_t)conns;
+    res.encoder_id_ptr = (uint64_t)(uintptr_t)encs;
+    res.fb_id_ptr = (uint64_t)(uintptr_t)fbs;
+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) return false;
+
+    uint32_t best_crtc_id = 0;
+    uint32_t best_conn_id = 0;
+    int best_prio = 100;
+
+    for (uint32_t i = 0; i < res.count_connectors; i++) {
+        struct drm_mode_get_connector conn;
+        memset(&conn, 0, sizeof(conn));
+        conn.connector_id = conns[i];
+        if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &conn) != 0) continue;
+        if (conn.connection != 1 || conn.encoder_id == 0) continue;
+        int prio = pp_drm_connector_priority(conn.connector_type);
+        if (prio >= best_prio) continue;
+
+        struct drm_mode_get_encoder enc;
+        memset(&enc, 0, sizeof(enc));
+        enc.encoder_id = conn.encoder_id;
+        if (ioctl(fd, DRM_IOCTL_MODE_GETENCODER, &enc) != 0 || enc.crtc_id == 0) continue;
+        best_prio = prio;
+        best_crtc_id = enc.crtc_id;
+        best_conn_id = conn.connector_id;
+    }
+
+    if (best_crtc_id == 0) {
+        for (uint32_t i = 0; i < res.count_crtcs; i++) {
+            struct drm_mode_crtc probe_c;
+            memset(&probe_c, 0, sizeof(probe_c));
+            probe_c.crtc_id = crtcs[i];
+            if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &probe_c) == 0 && probe_c.mode_valid) {
+                best_crtc_id = crtcs[i];
+                break;
+            }
+        }
+    }
+    if (best_crtc_id == 0) return false;
+
+    struct drm_mode_crtc crtc;
+    memset(&crtc, 0, sizeof(crtc));
+    crtc.crtc_id = best_crtc_id;
+    bool crtc_ok = (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &crtc) == 0);
+
+    bool has_active = false;
+    bool active = false;
+    int blob_hz = 0;
+    int blob_w = 0;
+    int blob_h = 0;
+    int bts_fps = 0;
+    int adjusted_fps = 0;
+
+    struct drm_mode_obj_get_properties gp;
+    memset(&gp, 0, sizeof(gp));
+    gp.obj_id = best_crtc_id;
+    gp.obj_type = DRM_MODE_OBJECT_CRTC;
+    if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &gp) == 0 && gp.count_props > 0) {
+        uint32_t n = gp.count_props > 64 ? 64 : gp.count_props;
+        uint32_t prop_ids[64] = {0};
+        uint64_t prop_vals[64] = {0};
+        gp.count_props = n;
+        gp.props_ptr = (uint64_t)(uintptr_t)prop_ids;
+        gp.prop_values_ptr = (uint64_t)(uintptr_t)prop_vals;
+        if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &gp) == 0) {
+            for (uint32_t i = 0; i < n; i++) {
+                struct drm_mode_get_property p;
+                memset(&p, 0, sizeof(p));
+                p.prop_id = prop_ids[i];
+                if (ioctl(fd, DRM_IOCTL_MODE_GETPROPERTY, &p) != 0) continue;
+                if (strcmp(p.name, "ACTIVE") == 0) {
+                    has_active = true;
+                    active = (prop_vals[i] != 0);
+                } else if (strcmp(p.name, "MODE_ID") == 0 && prop_vals[i] > 0) {
+                    struct drm_mode_get_blob blob;
+                    struct drm_mode_modeinfo mi;
+                    memset(&blob, 0, sizeof(blob));
+                    memset(&mi, 0, sizeof(mi));
+                    blob.blob_id = (uint32_t)prop_vals[i];
+                    blob.length = sizeof(mi);
+                    blob.data = (uint64_t)(uintptr_t)&mi;
+                    if (ioctl(fd, DRM_IOCTL_MODE_GETPROPBLOB, &blob) == 0) {
+                        blob_hz = pp_drm_mode_hz(&mi);
+                        blob_w = (int)mi.hdisplay;
+                        blob_h = (int)mi.vdisplay;
+                    }
+                } else if (strcmp(p.name, "bts_fps") == 0 &&
+                           prop_vals[i] >= 1 && prop_vals[i] <= 1000) {
+                    bts_fps = (int)prop_vals[i];
+                }
+            }
+        }
+    }
+
+    if (best_conn_id != 0 && (!has_active || active)) {
+        memset(&gp, 0, sizeof(gp));
+        gp.obj_id = best_conn_id;
+        gp.obj_type = DRM_MODE_OBJECT_CONNECTOR;
+        if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &gp) == 0 && gp.count_props > 0) {
+            uint32_t n = gp.count_props > 64 ? 64 : gp.count_props;
+            uint32_t prop_ids[64] = {0};
+            uint64_t prop_vals[64] = {0};
+            gp.count_props = n;
+            gp.props_ptr = (uint64_t)(uintptr_t)prop_ids;
+            gp.prop_values_ptr = (uint64_t)(uintptr_t)prop_vals;
+            if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &gp) == 0) {
+                for (uint32_t i = 0; i < n; i++) {
+                    struct drm_mode_get_property p;
+                    memset(&p, 0, sizeof(p));
+                    p.prop_id = prop_ids[i];
+                    if (ioctl(fd, DRM_IOCTL_MODE_GETPROPERTY, &p) != 0) continue;
+                    if (strcmp(p.name, "adjusted_fps") == 0 &&
+                        prop_vals[i] >= 1 && prop_vals[i] <= 1000) {
+                        adjusted_fps = (int)prop_vals[i];
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!has_active && !crtc_ok) return false;
+    out->present = true;
+    snprintf(out->src, sizeof(out->src), "drm");
+    if (has_active) {
+        out->has_active = true;
+        out->active = active;
+    }
+    if (has_active && !active) {
+        /* Physical panel is powered off; omit cached mode rate to avoid stale reporting. */
+        return true;
+    }
+
+    int crtc_hz = (crtc_ok && crtc.mode_valid) ? pp_drm_mode_hz(&crtc.mode) : 0;
+    int hz = adjusted_fps > 0 ? adjusted_fps
+           : (blob_hz > 0 ? blob_hz
+           : (crtc_hz > 0 ? crtc_hz : bts_fps));
+    if (hz >= 1 && hz <= 1000) {
+        out->has_panel_hz = true;
+        out->panel_hz = hz;
+    }
+    if (blob_w > 0 && blob_h > 0) {
+        out->width = blob_w;
+        out->height = blob_h;
+    } else if (crtc_ok && crtc.mode_valid && crtc.mode.hdisplay > 0 && crtc.mode.vdisplay > 0) {
+        out->width = (int)crtc.mode.hdisplay;
+        out->height = (int)crtc.mode.vdisplay;
+    }
+    return out->has_panel_hz || out->has_active;
+}
+#endif
+
+static inline void pp_collect_display(struct pp_context *ctx, struct pp_display_sample *out) {
+    memset(out, 0, sizeof(*out));
+#ifdef PP_HAS_DRM_UAPI
+    if (pp_drm_query(ctx, out)) return;
+#endif
+    /* Fallback to Samsung panel VRR sysfs when DRM KMS is unavailable. */
+    if (!ctx->roots.panel_root || !*ctx->roots.panel_root) return;
+    char path[PP_NODE_PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/vrr", ctx->roots.panel_root) >= (int)sizeof(path)) return;
+    char buf[64];
+    if (pp_sysfs_read_resilient(&ctx->panel_vrr, path, buf, sizeof(buf)) != PP_READ_OK) return;
+    char *p = buf;
+    while (*p == ' ' || *p == '\t') p++;
+    char *end = NULL;
+    errno = 0;
+    long hz = strtol(p, &end, 10);
+    if (!errno && end != p && hz >= 1 && hz <= 1000) {
+        out->present = true;
+        out->has_panel_hz = true;
+        out->panel_hz = (int)hz;
+        snprintf(out->src, sizeof(out->src), "vrr_sysfs");
+    }
+}
+
 static inline bool pp_collect_snapshot_masked(struct pp_context *ctx, unsigned section_mask,
                                               struct pp_snapshot *out) {
     memset(out, 0, sizeof(*out));
@@ -1665,6 +1955,9 @@ static inline bool pp_collect_snapshot_masked(struct pp_context *ctx, unsigned s
     }
     if (section_mask & PP_SEC_CPU) {
         pp_collect_cpu(ctx, &out->cpu);
+    }
+    if (section_mask & PP_SEC_DISPLAY) {
+        pp_collect_display(ctx, &out->display);
     }
 
     if (!pp_uuid_read(ctx->roots.proc_root, boot_after) || strcmp(boot_before, boot_after) != 0)
@@ -1733,6 +2026,16 @@ static inline int pp_emit_snapshot(FILE *fp, const struct pp_snapshot *snap, con
                 first_core = false;
             }
         }
+        fputc('\n', fp);
+    }
+    if (snap->display.present) {
+        fprintf(fp, "DISP");
+        if (snap->display.has_panel_hz) fprintf(fp, "|panel_hz=%d", snap->display.panel_hz);
+        if (snap->display.has_active) fprintf(fp, "|active=%d", snap->display.active ? 1 : 0);
+        if (snap->display.width > 0 && snap->display.height > 0) {
+            fprintf(fp, "|w=%d|h=%d", snap->display.width, snap->display.height);
+        }
+        if (snap->display.src[0]) fprintf(fp, "|src=%s", snap->display.src);
         fputc('\n', fp);
     }
     fprintf(fp, "end|%s\n", snap->boot_id);

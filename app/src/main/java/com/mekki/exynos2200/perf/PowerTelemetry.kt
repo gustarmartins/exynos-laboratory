@@ -171,16 +171,28 @@ enum class PowerProbeSection(val maskBit: Int) {
     CPU_CLOCKS(1 shl 2),
     GPU(1 shl 3),
     THERMALS(1 shl 4),
-    CPU_STAT(1 shl 5);
+    CPU_STAT(1 shl 5),
+    DISPLAY(1 shl 6);
 
     companion object {
         val POWER_ONLY: Set<PowerProbeSection> = setOf(BATTERY, PMIC)
+        val OVERLAY_SECTIONS: Set<PowerProbeSection> = setOf(
+            BATTERY, PMIC, CPU_CLOCKS, GPU, THERMALS, CPU_STAT,
+        )
         val ALL: Set<PowerProbeSection> = entries.toSet()
 
         fun toMask(sections: Set<PowerProbeSection>): Int =
             sections.fold(0) { acc, s -> acc or s.maskBit }
     }
 }
+
+data class DisplayProbeSample(
+    val panelRateHz: Int? = null,
+    val panelActive: Boolean? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val source: String? = null,
+)
 
 enum class ThermalZoneKind {
     CPU,
@@ -211,6 +223,7 @@ data class PowerTelemetrySnapshot(
     val thermalZones: List<ThermalZoneReading> = emptyList(),
     val cpuTotalBusyPercent: Float? = null,
     val coreBusyPercent: Map<Int, Float> = emptyMap(),
+    val display: DisplayProbeSample? = null,
 ) {
     val maxCpuTempC: Float?
         get() = thermalZones.asSequence()
@@ -302,6 +315,7 @@ object PowerProbeParser {
         val thermalZones = ArrayList<ThermalZoneReading>()
         var cpuTotalBusyPercent: Float? = null
         val coreBusyPercent = LinkedHashMap<Int, Float>()
+        var display: DisplayProbeSample? = null
 
         for (row in rows.subList(2, rows.lastIndex - 1)) {
             when {
@@ -392,6 +406,40 @@ object PowerProbeParser {
                         }
                     }
                 }
+                row.startsWith("DISP|") -> {
+                    var panelHz: Int? = null
+                    var active: Boolean? = null
+                    var width: Int? = null
+                    var height: Int? = null
+                    var src: String? = null
+                    for (part in row.removePrefix("DISP|").split('|')) {
+                        val eq = part.indexOf('=')
+                        if (eq <= 0) continue
+                        val k = part.substring(0, eq)
+                        val v = part.substring(eq + 1).trim()
+                        when (k) {
+                            "panel_hz" -> panelHz = v.toIntOrNull()?.takeIf { it in 1..1000 }
+                            "active" -> active = when (v) {
+                                "1" -> true
+                                "0" -> false
+                                else -> null
+                            }
+                            "w" -> width = v.toIntOrNull()?.takeIf { it > 0 }
+                            "h" -> height = v.toIntOrNull()?.takeIf { it > 0 }
+                            "src" -> src = v.takeIf { it.isNotEmpty() }
+                        }
+                    }
+                    if (active == false) panelHz = null
+                    if (panelHz != null || active != null || src != null) {
+                        display = DisplayProbeSample(
+                            panelRateHz = panelHz,
+                            panelActive = active,
+                            width = width,
+                            height = height,
+                            source = src,
+                        )
+                    }
+                }
             }
         }
 
@@ -421,6 +469,7 @@ object PowerProbeParser {
             thermalZones = thermalZones,
             cpuTotalBusyPercent = cpuTotalBusyPercent,
             coreBusyPercent = coreBusyPercent,
+            display = display,
         )
     }
 

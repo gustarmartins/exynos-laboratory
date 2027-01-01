@@ -3336,7 +3336,8 @@ internal fun DisplayRefreshSection(
     onOpenSettings: () -> Unit,
 ) {
     val disp = ui.display
-    val panel = ui.sample?.panelRateHz ?: disp.panelRateHz
+    val nativeDisplay = ui.sample?.power?.display
+    val panel = if (nativeDisplay?.panelActive == false) null else (ui.sample?.panelRateHz ?: disp.panelRateHz)
     val framework = disp.activeRateHz?.roundToInt()
     val activeSummary = when {
         panel != null && framework != null && panel != framework ->

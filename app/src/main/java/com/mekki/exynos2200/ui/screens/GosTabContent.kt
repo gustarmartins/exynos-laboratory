@@ -1173,8 +1173,8 @@ internal fun gosFeatureFlagInfo(name: String): Pair<String, String> = when (name
         "Pins CPU min, MIF memory bus min, and LPMDisable for 10s on cold game startup to shorten loading screens (does not touch GPU and respects your CPU ceilings)."
     "resume_boost" -> "Game Resume Boost" to
         "Applies a short CPU/bus floor boost when returning to an already-open game if a server or custom resumeBoostPolicy is configured (no-op when policy is empty)."
-    "clear_bg_process" -> "Background Process Cleaner" to
-        "Trims background apps when launching a game to free memory, keeping only recent LRU apps."
+    "clear_bg_process" -> "Background Process Policy (MARs)" to
+        "Triggers Samsung MARs game-mode policy on fullscreen game launch (independent of SLMK/lmkd): freezes background apps via Freecess Calm Mode on S21/S23/S24/S25 flagships (unfreezing on exit), or kills non-surviving background apps via MARs on other models (keeping recent LRU & active audio apps)."
     "gallery_cmh_stop" -> "Pause Gallery CMH Indexing" to
         "Suspends Samsung's Content Management Hub media indexer while gaming to prevent background CPU and I/O spikes."
     "gfi" -> "Game Frame Interpolation" to

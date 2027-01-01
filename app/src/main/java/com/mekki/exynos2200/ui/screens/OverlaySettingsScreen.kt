@@ -1502,7 +1502,7 @@ private fun OverlayStyleAndMetricsCard(
             OverlayConfig.sectionsForMetrics(config.enabledOverlayMetrics).size
         }
     }
-    val totalSections = PowerProbeSection.entries.size
+    val totalSections = PowerProbeSection.OVERLAY_SECTIONS.size
 
     Surface(
         shape = RoundedCornerShape(12.dp),
