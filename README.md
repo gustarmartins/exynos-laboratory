@@ -6,8 +6,8 @@
 
 ### Exynos Laboratory
 
-**A root app for CPU, GPU, Samsung HyPer, GOS, refresh rate and thermal controls on Samsung Galaxy phones with the Exynos 2200.**
-Take back ownership of your device and push it to its full potential.
+**A root app for CPU, GPU, Samsung HyPer, GOS, refresh rate and thermal controls on Samsung Galaxy phones.**
+Take back ownership of your device and push it to its full potential!
 
 [![Android](https://img.shields.io/badge/Android-12%E2%80%9317%20(API%2031%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](#install)
 [![UI](https://img.shields.io/badge/UI-Material%203%20Compose-4DE8F0?style=flat-square&logo=jetpackcompose&logoColor=0B1017)](#previews)
@@ -19,7 +19,7 @@ Take back ownership of your device and push it to its full potential.
 
 > [!NOTE]
 > Independent project, not affiliated with Samsung.
-> Built primarily for the Exynos 2200, and also tested working on One UI Snapdragon devices (e.g., Galaxy S23 Ultra).
+> Built primarily for the Exynos 2200, and also tested working on One UI Snapdragon devices (Galaxy S23 Ultra).
 
 ---
 
@@ -56,31 +56,35 @@ Take back ownership of your device and push it to its full potential.
 | :--- | :--- |
 | **SDHMS Device Health** | Non-destructive LSPosed hooks for `com.sec.android.sdhms` to shift thermal thresholds beyond Thermal Guardian's −2/+2 °C range, plus switches to release CPU, GPU, brightness, and LTE/5G caps. |
 | **Samsung HyPer Priority Lanes** | Managed priority leases for CPU UFC, Xclipse 920 GPU, and LITTLE headroom; your clock priorities are now respected natively by HyPer. No more throttling! |
-| **Samsung GOS Control** | Live Game Optimizing Service tuning: global & per-game profiles, `+3 °C` headroom, one-tap **100% native resolution (DSS)** unlock, uncapped FPS (DFS), **Frame Booster (GFI 60→120)**, interactive feature flags, and opt-in boot replay. |
-| **Clocks, Governors & Display** | Per-cluster CPU (`policy0` / `policy4` / `policy7`) and GPU frequency ceilings, governor control, display refresh-rate locking, and calibrated Exynos 2200 & One UI Snapdragon presets inside a Material 3 Jetpack Compose UI. |
+| **Samsung GOS Control** | Live Game Optimizing Service tuning without fighting hidden limits: global & per-game profiles, `+3 °C` headroom, one-tap **100% native resolution (DSS)** unlock, uncapped FPS (DFS), **Frame Booster (GFI 60→120)**, interactive feature flags, and opt-in boot replay. |
+| **Clocks, Governors & Display** | Per-cluster CPU (`policy0` / `policy4` / `policy7`) and GPU ceilings, governor control, display refresh-rate locking, and calibrated Exynos 2200 & OPP-scaled Snapdragon presets in a Material 3 Jetpack Compose UI. |
 | **Energy Map & A/B Comparator** | Live kernel EMS energy tables for LITTLE, MID, BIG, and DSU with interactive A/B clock-pair comparison showing rail voltage knees, peak ceilings, and efficiency drop-offs. |
-| **Native C11 Low-Overhead Telemetry** | Standalone ARM64 C11 root probe using retained sysfs file descriptors (`pread`) with selective section bitmasks — real-time battery wattage (`avminfo` parity), S2MPS25/26 PMIC per-cluster/GPU rails, clocks, TMU & Thermal HAL Skin °C thermals, and per-core load. |
-| **Floating Overlay & Live Chip** | Strictly opt-in software-layer HUD (pass-through by default, top-bezel transparent strip, Full / Short / Minimal labels, independent CPU/GPU/Battery/Skin °C toggles, 60–150% text scale, screen-off pause) plus One UI 8+ status-bar Live Chip with 62 dp-calibrated Compact / Cycle / Marquee modes. |
+| **Native C11 Low-Overhead Telemetry** | Standalone ARM64 C11 root probe using retained sysfs file descriptors (`pread`) with selective section bitmasks — real-time battery wattage (`avminfo` parity), S2MPS25/26 PMIC per-cluster/GPU rails, clocks, TMU & Thermal HAL Skin °C thermals, DRM KMS live panel Hz, and per-core load. |
+| **Floating Overlay & Live Chip** | Strictly opt-in software-layer HUD (pass-through by default, top-bezel transparent strip, Full / Short / Minimal labels, independent CPU / GPU / Battery / Skin °C toggles, 60–150% scale, screen-off pause) plus One UI 8+ status-bar Live Chip with 62 dp-calibrated Compact / Cycle / Marquee modes. |
 
 ---
 
 ## Presets
 
-I calibrated and tested these on my personal Galaxy S23 FE (Exynos 2200) across different weather conditions and workloads. Silicon varies and your mileage will differ, so treat them as a strong starting point rather than the final truth — still, compared to stock, these set 'n forget presets should give you noticeably better sustained performance with much less heat!
+These presets were tuned based on my own usage with the S23 FE under different ambient temperatures and workloads, and all should aim towards one goal: **sustained performance**.
 
-On Exynos 2200, power draw climbs sharply past the ~2.3 GHz voltage knee (`~756 mV` at 1.92 GHz vs `~969 mV` at peak). The presets sit right below that cliff and pair with HyPer priority lanes so Samsung stops tanking your clocks as soon as the phone warms up.
+Treat them as strong starting points rather than the final truth for your own setup, though they should feel noticeably steadier than stock.
+
+> [!TIP]
+> **S23 FE / S22:** resist the urge to push BIG/MID clocks past the ~2.3 GHz voltage cliff (`~756 mV` at 1.92 GHz vs `~969 mV` at peak) unless you have active cooling. Above that knee, heat and power spike way faster than actual speed gains.
+>
+> Even though our presets cap clocks below that cliff, they do the opposite of stock Samsung: `.sdhms` constantly requests under `2.7 GHz` on the CPU priority lane, which drags the LITTLE cores down to `1.5 GHz` (or `1.3 GHz` at a 42 °C battery). Unlocking **LITTLE headroom** and pairing it with a `2.71 GHz` CPU priority lease is what actually keeps the phone snappy when it warms up.
 
 ### Exynos 2200 (S23 FE / S22 series)
 
 | Preset | CPU Ceilings (L / M / B) | GPU Range | Governor | HyPer Priority | SDHMS / Thermal | Best for |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Light** | `1.73 / 1.73 / 1.73 GHz` | `500–711 MHz` | `energy_step` | Off | Samsung Light mode · Bypass off | Coolest battery life & hot weather |
+| **Light** | `1.73 / 1.73 / 1.73 GHz` | `500–711 MHz` | `energy_step` | Off | Samsung Light mode · Bypass off | Coolest battery life and great for hot weather |
 | **Daily** | `1.73 / 1.92 / 1.92 GHz` | `500–903 MHz` | `energy_step` | CPU `2.71 GHz` · GPU `903 MHz` · LITTLE headroom | Stock SDHMS · Bypass off | Snappy everyday use that resists 40 °C throttling |
-| **Gaming** | `1.73 / 1.92 / 2.11 GHz` | `500–1095 MHz` | `energy_step` | CPU `2.71 GHz` · GPU `1095 MHz` · LITTLE headroom | High speed · SDHMS `+6 °C` & cap release · Bypass off | Long gaming sessions without sudden frame drops |
+| **Gaming** | `1.73 / 1.92 / 2.11 GHz` | `500–1095 MHz` | `energy_step` | CPU `2.71 GHz` · GPU `1095 MHz` · LITTLE headroom | High speed · SDHMS `+6 °C` & cap release · Bypass off | Long gaming sessions (needs more testing) |
 | **Maximum** | `1.82 / 2.52 / 2.80 GHz` | `500–1306 MHz` | `energy_aware` | CPU `2.80 GHz` · GPU `1306 MHz` · LITTLE headroom | Max speed · SDHMS `+6 °C` · **Bypass ON** (watchdog `48 °C` bat / `105 °C` SoC, `45 °C` charge guard) | Benchmarks & active cooling only |
 
-- **One UI Snapdragon phones** (S23 Ultra / 8 Gen 2, 8 Gen 3, 8 Elite) automatically get 6 OPP-scaled WALT/Adreno presets (**Light**, **Daily**, **Daily (heavy)**, **Gaming (Sustained)**, **Gaming (High-FPS)**, **Maximum**).
-- **Review before applying:** Tapping any preset opens a diff checklist where you can untick individual knobs, save your own custom presets, or cycle through them from the Quick Settings tile.
+- **Snapdragon phones** (tested on S23 Ultra) get 6 OPP-scaled WALT/Adreno presets read from `/sys/devices/system/cpu/cpufreq/policy*` and `/sys/class/kgsl/kgsl-3d0/devfreq/`.
 
 ---
 
@@ -95,16 +99,17 @@ On Exynos 2200, power draw climbs sharply past the ~2.3 GHz voltage knee (`~756 
 ## Safety
 
 > [!WARNING]
-> Thermal bypass disables hardware heat protection and can overheat your phone without active cooling or a cool environment. It is off by default, asks for confirmation first, and never survives a full reboot. Only the **Maximum** preset enables it (with a 48 °C battery / 105 °C chip watchdog and 45 °C charging guard).
+> Thermal bypass disables hardware heat protection and can overheat your phone without active cooling or a cool environment.
+> It is off by default, and never survives a full reboot.
+> Only the **Maximum** preset enables it (with a 48 °C battery / 105 °C chip watchdog and 45 °C charging guard).
 >
 > Grant unrestricted battery access and allow notifications when using bypass so critical temperature alerts and watchdog stops always fire on time.
 
 > [!TIP]
 > Everything can be restored to the phone's defaults, and the Device Health controls never write to `com.sec.android.sdhms` app's data.
-> Use **Settings → Restore Stock Defaults**, or turn off **Apply on boot** and reboot.
+> Use **Settings → Restore Stock Defaults**, or turn off **At boot** and reboot.
 
 ---
-
 
 ## Build
 
